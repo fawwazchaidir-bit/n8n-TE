@@ -1,0 +1,60 @@
+# Rahasia dan konfigurasi lokal. Hanya berkas contoh tanpa nilai yang boleh masuk Git.
+.env
+*.env
+.env.*
+*.env.*
+.env~
+!.env.example
+!*.env.example
+secrets/
+*.secret
+*.secrets
+*credentials*.json
+# Workflow yang namanya memuat "credentials" tetap boleh masuk. Negasinya sengaja sempit
+# (penamaan NN-nama atau lib-nama) supaya berkas ekspor kredensial tetap diabaikan.
+!workflows/[0-9][0-9]-*credentials*.json
+!workflows/lib-*credentials*.json
+!workflows/credentials-check.json
+
+# Hasil backup dan arsip (volume data n8n memuat kunci enkripsi)
+backups/
+*.dump
+*.age
+*.tar
+*.tar.gz
+*.tgz
+*.tar.zst
+*.sql.gz
+
+# Kunci dan kredensial server
+*.pem
+*.key
+key.txt
+*age-key*
+*.agekey
+id_rsa*
+id_ecdsa*
+id_ed25519*
+rclone.conf*
+
+# Tambahan dari audit F0-1 (M-6). Urutan pola penting.
+!.env.*.example
+env.*
+.envrc
+kunci*.txt
+*encryption_key*
+*master_key*
+.pgpass
+*.p12
+*.pfx
+*_rsa
+*_ecdsa
+*_ed25519
+*.sql
+!db/migrations/*.sql
+!infra/**/*.sql
+*.sqlite
+*.sqlite3
+*.bak
+*.zip
+node_modules/
