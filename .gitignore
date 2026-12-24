@@ -31,3 +31,25 @@ id_rsa*
 id_ecdsa*
 id_ed25519*
 rclone.conf*
+
+# Tambahan dari audit F0-1 (M-6). Urutan pola penting.
+!.env.*.example
+env.*
+.envrc
+kunci*.txt
+*encryption_key*
+*master_key*
+.pgpass
+*.p12
+*.pfx
+*_rsa
+*_ecdsa
+*_ed25519
+*.sql
+!db/migrations/*.sql
+!infra/**/*.sql
+*.sqlite
+*.sqlite3
+*.bak
+*.zip
+node_modules/
