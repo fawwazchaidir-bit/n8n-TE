@@ -163,33 +163,43 @@ menyamarkan alamat IP. Jangan tambahkan tangkapan layar hPanel atau isi
 | `Connection refused` setelah beberapa kali gagal login | IP Anda diblokir fail2ban selama 10 menit. Tunggu, atau di server lihat daftarnya dengan `sudo fail2ban-client status sshd` lalu `sudo fail2ban-client set sshd unbanip <IP-ADMIN>` |
 | `Too many authentication failures` | Pakai `-i <kunci>` bersama `-o IdentitiesOnly=yes` seperti di langkah 5 |
 | Skrip berhenti dengan `dpkg was interrupted` | Jalankan `dpkg --configure -a` (di sesi `ops` pakai `sudo`), lalu ulangi skrip |
-| Lupa password sudo `ops` | Atur ulang password root di hPanel, masuk konsol serial sebagai root, jalankan `passwd ops` |
+| Lupa password sudo `ops` | Atur ulang password root di hPanel, masuk konsol serial sebagai root, jalankan `passwd ops` (belum diuji developer; bila tidak berhasil, jangan tutup sesi yang masih terbuka dan laporkan ke pemilik) |
 | `verify-host.sh` gagal di "hanya 22, 80, atau 443" | Cari programnya dengan `sudo ss -tlnp`, lalu laporkan ke pemilik. Jangan menambah aturan firewall |
 | Kunci admin hilang atau harus diganti | Ikuti bagian di bawah |
 
 ## Mengganti kunci admin
 
-Jangan menimpa kunci lama, dan jangan hapus baris lama sebelum kunci baru terbukti.
+Jangan menimpa kunci yang sedang dipakai, dan jangan mencabutnya sebelum kunci baru
+terbukti. Ganti dua nama ini di semua perintah di bawah:
 
-1. Di komputer admin, buat kunci dengan **nama baru**:
+- `<KUNCI-LAMA>`: berkas kunci yang sekarang dipakai. Sebelum penggantian pertama,
+  namanya `integrasi_ops`.
+- `<KUNCI-BARU>`: nama yang belum pernah dipakai, misalnya `integrasi_ops_2027_03`.
+
+1. Di komputer admin, buat kunci baru:
 
 ```bash
-ssh-keygen -t ed25519 -f "$HOME/.ssh/integrasi_ops_baru" -C ops-integrasi-baru
+ssh-keygen -t ed25519 -f "$HOME/.ssh/<KUNCI-BARU>" -C ops-integrasi
 ```
 
-   Kalau muncul `Overwrite (y/n)?`, jawab `n`. Berkas itu kunci yang mungkin masih aktif,
-   jadi pakai nama lain dan sesuaikan perintah berikutnya.
+   Kalau muncul `Overwrite (y/n)?`, jawab `n` dan pilih nama lain.
 
 2. Kirim kunci publiknya. Pilih salah satu.
 
    Kunci lama masih bisa dipakai, jalankan di komputer admin:
 
 ```bash
-scp -i "$HOME/.ssh/integrasi_ops" -o IdentitiesOnly=yes "$HOME/.ssh/integrasi_ops_baru.pub" ops@<IP-SERVER>:ops-baru.pub
+scp -i "$HOME/.ssh/<KUNCI-LAMA>" -o IdentitiesOnly=yes "$HOME/.ssh/<KUNCI-BARU>.pub" ops@<IP-SERVER>:ops-baru.pub
 ```
 
-   Kunci lama hilang: masuk konsol serial sebagai `ops`, jalankan perintah ini, tempel
-   satu baris isi berkas `.pub`, tekan Enter, lalu Ctrl-D:
+   Kunci lama hilang: tampilkan dulu isi kunci publik baru di komputer admin.
+
+```bash
+cat "$HOME/.ssh/<KUNCI-BARU>.pub"
+```
+
+   Lalu masuk konsol serial sebagai `ops`, jalankan perintah ini, tempel baris tadi,
+   tekan Enter, lalu Ctrl-D:
 
 ```bash
 cat > ~/ops-baru.pub
@@ -204,27 +214,39 @@ sudo bash /opt/n8n-TE/infra/scripts/harden.sh --kunci-publik /home/ops/ops-baru.
    Harus muncul `Kunci publik ditambahkan`. Kalau muncul `Tidak ada kunci baru`,
    berkas yang dikirim masih kunci lama.
 
-4. Dari terminal baru, masuk dengan kunci baru, lalu jalankan `sudo -v`:
+4. Dari terminal baru di komputer admin, masuk dengan kunci baru, lalu jalankan
+   `sudo -v`:
 
 ```bash
-ssh -i "$HOME/.ssh/integrasi_ops_baru" -o IdentitiesOnly=yes ops@<IP-SERVER>
+ssh -i "$HOME/.ssh/<KUNCI-BARU>" -o IdentitiesOnly=yes ops@<IP-SERVER>
 ```
 
-5. Setelah langkah 4 berhasil, di sesi itu hapus kunci lama:
+5. Hanya setelah langkah 4 berhasil: di sesi itu, ganti seluruh daftar kunci dengan
+   kunci baru. Perintah ini **mencabut semua kunci lain**.
 
 ```bash
-sed -i '/ ops-integrasi$/d' ~/.ssh/authorized_keys
+tr -d '\r' < ~/ops-baru.pub > ~/.ssh/authorized_keys
 ```
 
 ```bash
 ssh-keygen -l -f ~/.ssh/authorized_keys
 ```
 
-   Harus tinggal satu baris, berakhiran `ops-integrasi-baru`. Bersihkan berkas sisa:
+   Harus tepat satu baris, dengan sidik jari yang sama seperti keluaran perintah ini di
+   komputer admin:
+
+```bash
+ssh-keygen -l -f "$HOME/.ssh/<KUNCI-BARU>.pub"
+```
+
+6. Ulangi langkah 4 sekali lagi, lalu bersihkan berkas sisa di server:
 
 ```bash
 sudo rm -f /root/ops.pub /home/ops/ops-baru.pub
 ```
+
+Catat di password manager bahwa kunci aktif sekarang `<KUNCI-BARU>`. Semua perintah
+`ssh` dan `scp` di runbook ini memakai nama itu, bukan lagi nama lama.
 
 ## Membatalkan perubahan
 
@@ -232,7 +254,7 @@ Jalankan sebagai root (konsol hPanel atau `sudo`). Hanya untuk pemulihan.
 
 | Perubahan | Cara membatalkan |
 | --- | --- |
-| SSH dikunci | `rm /etc/ssh/sshd_config.d/00-integrasi.conf && systemctl restart ssh`. Login root dan password terbuka lagi. Segera kunci ulang dengan langkah 5 dan 6 dari sesi SSH `ops`; dari konsol skrip tidak akan mengunci |
+| SSH dikunci | `rm /etc/ssh/sshd_config.d/00-integrasi.conf && systemctl restart ssh`. Login root dan password terbuka lagi. Kunci ulang dengan `sudo bash /opt/n8n-TE/infra/scripts/harden.sh` sebagai `ops`, hanya setelah kunci `ops` terbukti bisa dipakai, lalu uji dengan langkah 6. Dari sesi root skrip tidak akan mengunci |
 | Firewall | `ufw disable` |
 | fail2ban | `systemctl disable --now fail2ban` |
 | Pembaruan otomatis | `systemctl disable --now unattended-upgrades apt-daily-upgrade.timer` |

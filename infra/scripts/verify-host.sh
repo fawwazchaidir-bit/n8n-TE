@@ -170,6 +170,9 @@ bagian "5. fail2ban"
 cek "layanan fail2ban aktif" systemctl is-active --quiet fail2ban
 if status_jail=$(fail2ban-client status sshd 2>/dev/null); then
   ok "jail sshd aktif; $(awk -F'\t' '/Total failed|Currently banned/ {sub(/^.*- /, "", $1); printf "%s %s  ", $1, $2}' <<<"$status_jail")"
+  # Mode bawaan tidak menghitung kunci salah ke root. Pola ini hanya ada di mode aggressive.
+  cek "jail sshd yang berjalan memakai mode aggressive" \
+    grep -q 'Did not receive identification string' <<<"$(fail2ban-client get sshd failregex 2>/dev/null)"
 else
   tidak "jail sshd tidak aktif"
 fi
