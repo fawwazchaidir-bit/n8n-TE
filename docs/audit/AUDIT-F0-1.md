@@ -14,7 +14,7 @@ utamanya PR belum mengikuti revisi v1.1.
 | Kode | Tingkat | Temuan | Penanggung jawab |
 | --- | --- | --- | --- |
 | M-1 | Ditutup | Repo public: dikonfirmasi pemilik, risiko diterima | Perencana (perbarui instruksi) |
-| M-2 | Mayor | `main` belum dilindungi | Pemilik |
+| M-2 | Mayor | Proteksi `main` baru sebagian: CI tidak diwajibkan, admin bisa melewati | Pemilik |
 | M-3 | Mayor | D-04 sampai D-20 tidak ada di `docs/KEPUTUSAN.md` | Developer |
 | M-4 | Mayor | CI memakai Postgres 16, v1.1 menetapkan 17 | Developer |
 | M-5 | Mayor | Bukti wajib "satu run CI merah" belum ada | Developer, izin pemilik |
@@ -36,14 +36,18 @@ Keduanya terutama mengenali format token penyedia umum, bukan kunci acak milik p
 Tindak lanjut: perencana memperbarui A-04 dan bagian "Hal mendesak" di v1.1 supaya
 instruksi dan `docs/KEPUTUSAN.md` tidak bertentangan.
 
-### M-2. `main` belum dilindungi
-API: `Branch not protected`, daftar ruleset kosong. Instruksi mensyaratkan ini
-sebelum F0-1. CI hanya berjalan pada `pull_request` (`.github/workflows/ci.yml:7`),
-jadi push langsung ke `main` tidak dipindai sama sekali.
+### M-2. Proteksi `main` baru sebagian
+Pemilik memasang ruleset `main-protection` pada 24 Des 2026. Hasil verifikasi lewat API:
+aktif untuk `main`, wajib lewat PR dengan 1 persetujuan, force push dan penghapusan diblokir.
 
-Perbaikan: wajib PR, blokir force push, dan wajibkan keenam pemeriksaan CI lulus.
-Langkah pemilik di PR belum menyebut syarat pemeriksaan CI; tanpa itu PR merah tetap
-bisa di-merge.
+Yang masih kurang:
+
+- Belum ada "Require status checks to pass", jadi PR dengan CI merah tetap bisa di-merge.
+- Peran admin bisa melewati aturan kapan saja (`bypass_mode: always`). Push langsung dari
+  akun admin ke `main` tetap lolos, padahal CI hanya berjalan pada `pull_request`
+  (`.github/workflows/ci.yml:7`).
+
+Perbaikan: wajibkan keenam pemeriksaan CI, dan ubah atau hapus bypass admin.
 
 ### M-3. Keputusan v1.1 belum disalin
 v1.1 meminta D-04 sampai D-20 disalin ke `docs/KEPUTUSAN.md`. Tidak satu pun ada.
