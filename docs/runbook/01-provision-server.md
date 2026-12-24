@@ -16,11 +16,18 @@ repo, PR, issue, atau chat. Di runbook ini keduanya ditulis `<IP-SERVER>` dan
 - [ ] DNS record A `n8n` dan `n8n-staging` mengarah ke IP VPS (A-03, dipakai di F0-3).
 - [ ] Password manager siap untuk tiga rahasia: password root VPS, password sudo
       `ops`, dan passphrase kunci SSH.
-- [ ] **Konsol darurat sudah dicoba.** Buka konsol web VPS di hPanel Hostinger dan
-      pastikan bisa login sebagai root. Itu satu-satunya jalan masuk kalau SSH
-      bermasalah. Jangan lanjut sebelum ini berhasil.
+- [ ] Password root VPS diketahui. Kalau ragu, atur ulang di halaman VPS di hPanel.
+- [ ] **Konsol darurat sudah dicoba.** Buka terminal browser (Web console) VPS di
+      hPanel dan pastikan bisa masuk sebagai root. Jangan lanjut sebelum berhasil.
 
-Perintah di langkah 1, 2, 3, 5, dan 6 berjalan di Terminal (Mac, Linux) maupun
+Tentang konsol darurat: terminal browser Hostinger biasanya masuk otomatis lewat SSH
+sebagai root. Cara itu **ditolak** setelah langkah 5. Jalan darurat sesudahnya adalah
+konsol serial di terminal yang sama, yang meminta username dan password. Menurut
+dokumentasi Hostinger, terminal beralih ke konsol serial bila sambungan SSH gagal.
+Kalau muncul pesan `serial0`, tekan Enter beberapa kali sampai ada prompt login.
+Perilaku ini belum bisa diuji developer, jadi langkah 6 wajib mengujinya.
+
+Perintah yang dijalankan di komputer admin berjalan di Terminal (Mac, Linux) maupun
 PowerShell (Windows).
 
 ## 1. Buat kunci SSH di komputer admin
@@ -35,11 +42,11 @@ kunci privat: jangan dikirim atau disalin ke mana pun.
 ## 2. Kirim kunci publik ke server
 
 ```bash
-scp "$HOME/.ssh/integrasi_ops.pub" root@<IP-SERVER>:/root/ops.pub
+scp -o HostKeyAlgorithms=ssh-ed25519 "$HOME/.ssh/integrasi_ops.pub" root@<IP-SERVER>:/root/ops.pub
 ```
 
 Saat pertama tersambung, SSH menampilkan sidik jari server. Cocokkan dengan keluaran
-perintah ini di konsol hPanel, baru jawab `yes`:
+perintah ini di konsol hPanel, baru jawab `yes`. Jalankan di konsol:
 
 ```bash
 ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
@@ -75,7 +82,13 @@ bash /opt/n8n-TE/infra/scripts/harden.sh --kunci-publik /root/ops.pub
 ```
 
 Saat diminta, ketik password sudo baru untuk `ops` dua kali dan simpan di password
-manager. Password ini hanya untuk `sudo`, bukan untuk login SSH.
+manager. Password ini dipakai untuk `sudo` dan untuk login di konsol serial, bukan
+untuk login SSH. Kalau dua ketikan tidak sama, skrip berhenti dengan `GAGAL`. Jalankan
+ulang perintah yang sama.
+
+Kalau sesi A mendadak membeku di akhir tahap ini, IP Anda kemungkinan diblokir
+fail2ban karena beberapa kali salah password sebelumnya. Tunggu 10 menit, masuk lagi,
+dan jalankan ulang perintah yang sama.
 
 Tahap 1 berakhir dengan pesan **SSH BELUM DIKUNCI**. Itu memang disengaja: root dan
 password masih bisa dipakai sampai login `ops` dengan kunci terbukti berhasil.
@@ -105,8 +118,12 @@ Buka terminal ketiga, ulangi perintah `ssh` dari langkah 5, lalu di dalamnya:
 sudo -v
 ```
 
-Kalau berhasil, baru tutup sesi A dan B. Dari komputer admin, pastikan juga login
-password ditolak:
+**Sebelum menutup sesi A, uji lagi konsol darurat.** Buka terminal browser di hPanel.
+Di konsol serial, masuk sebagai `ops` dengan password sudo, lalu jalankan `sudo -v`.
+Kalau konsol tidak bisa dipakai, jangan tutup sesi A dan laporkan ke pemilik.
+
+Kalau SSH dan konsol sama-sama berhasil, tutup sesi A dan B. Dari komputer admin,
+pastikan juga login password ditolak:
 
 ```bash
 ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive root@<IP-SERVER>
@@ -141,10 +158,73 @@ menyamarkan alamat IP. Jangan tambahkan tangkapan layar hPanel atau isi
 
 | Gejala | Langkah |
 | --- | --- |
-| Tidak bisa masuk lewat SSH sama sekali | Masuk lewat konsol hPanel sebagai root, lalu lihat bagian di bawah |
-| `Connection refused` setelah beberapa kali gagal login | IP Anda diblokir fail2ban selama 10 menit. Tunggu, atau jalankan `fail2ban-client set sshd unbanip <IP-ADMIN>` di server |
+| Tidak bisa masuk lewat SSH sama sekali | Masuk lewat konsol serial sebagai `ops`, lalu lihat "Membatalkan perubahan" atau "Mengganti kunci admin". Kalau konsol serial juga tidak bisa, hPanel punya Reset SSH configuration (belum diuji developer; sesudahnya periksa dan kunci ulang) |
+| `Connection reset by peer` atau `kex_exchange_identification` setelah salah login | sshd menahan sementara. Berhenti mencoba dan tunggu 1 sampai 10 menit |
+| `Connection refused` setelah beberapa kali gagal login | IP Anda diblokir fail2ban selama 10 menit. Tunggu, atau di server lihat daftarnya dengan `sudo fail2ban-client status sshd` lalu `sudo fail2ban-client set sshd unbanip <IP-ADMIN>` |
 | `Too many authentication failures` | Pakai `-i <kunci>` bersama `-o IdentitiesOnly=yes` seperti di langkah 5 |
-| Kunci admin hilang atau harus diganti | Buat kunci baru (langkah 1), lewat konsol jalankan `harden.sh --kunci-publik`, lalu hapus baris kunci lama di `/home/ops/.ssh/authorized_keys` |
+| Skrip berhenti dengan `dpkg was interrupted` | Jalankan `dpkg --configure -a` (di sesi `ops` pakai `sudo`), lalu ulangi skrip |
+| Lupa password sudo `ops` | Atur ulang password root di hPanel, masuk konsol serial sebagai root, jalankan `passwd ops` |
+| `verify-host.sh` gagal di "hanya 22, 80, atau 443" | Cari programnya dengan `sudo ss -tlnp`, lalu laporkan ke pemilik. Jangan menambah aturan firewall |
+| Kunci admin hilang atau harus diganti | Ikuti bagian di bawah |
+
+## Mengganti kunci admin
+
+Jangan menimpa kunci lama, dan jangan hapus baris lama sebelum kunci baru terbukti.
+
+1. Di komputer admin, buat kunci dengan **nama baru**:
+
+```bash
+ssh-keygen -t ed25519 -f "$HOME/.ssh/integrasi_ops_baru" -C ops-integrasi-baru
+```
+
+   Kalau muncul `Overwrite (y/n)?`, jawab `n`. Berkas itu kunci yang mungkin masih aktif,
+   jadi pakai nama lain dan sesuaikan perintah berikutnya.
+
+2. Kirim kunci publiknya. Pilih salah satu.
+
+   Kunci lama masih bisa dipakai, jalankan di komputer admin:
+
+```bash
+scp -i "$HOME/.ssh/integrasi_ops" -o IdentitiesOnly=yes "$HOME/.ssh/integrasi_ops_baru.pub" ops@<IP-SERVER>:ops-baru.pub
+```
+
+   Kunci lama hilang: masuk konsol serial sebagai `ops`, jalankan perintah ini, tempel
+   satu baris isi berkas `.pub`, tekan Enter, lalu Ctrl-D:
+
+```bash
+cat > ~/ops-baru.pub
+```
+
+3. Di server, sebagai `ops`:
+
+```bash
+sudo bash /opt/n8n-TE/infra/scripts/harden.sh --kunci-publik /home/ops/ops-baru.pub
+```
+
+   Harus muncul `Kunci publik ditambahkan`. Kalau muncul `Tidak ada kunci baru`,
+   berkas yang dikirim masih kunci lama.
+
+4. Dari terminal baru, masuk dengan kunci baru, lalu jalankan `sudo -v`:
+
+```bash
+ssh -i "$HOME/.ssh/integrasi_ops_baru" -o IdentitiesOnly=yes ops@<IP-SERVER>
+```
+
+5. Setelah langkah 4 berhasil, di sesi itu hapus kunci lama:
+
+```bash
+sed -i '/ ops-integrasi$/d' ~/.ssh/authorized_keys
+```
+
+```bash
+ssh-keygen -l -f ~/.ssh/authorized_keys
+```
+
+   Harus tinggal satu baris, berakhiran `ops-integrasi-baru`. Bersihkan berkas sisa:
+
+```bash
+sudo rm -f /root/ops.pub /home/ops/ops-baru.pub
+```
 
 ## Membatalkan perubahan
 
@@ -152,7 +232,7 @@ Jalankan sebagai root (konsol hPanel atau `sudo`). Hanya untuk pemulihan.
 
 | Perubahan | Cara membatalkan |
 | --- | --- |
-| SSH dikunci | `rm /etc/ssh/sshd_config.d/00-integrasi.conf && systemctl restart ssh`. Login root dan password terbuka lagi, jadi segera kunci ulang |
+| SSH dikunci | `rm /etc/ssh/sshd_config.d/00-integrasi.conf && systemctl restart ssh`. Login root dan password terbuka lagi. Segera kunci ulang dengan langkah 5 dan 6 dari sesi SSH `ops`; dari konsol skrip tidak akan mengunci |
 | Firewall | `ufw disable` |
 | fail2ban | `systemctl disable --now fail2ban` |
 | Pembaruan otomatis | `systemctl disable --now unattended-upgrades apt-daily-upgrade.timer` |

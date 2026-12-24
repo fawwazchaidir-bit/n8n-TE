@@ -80,7 +80,7 @@ sidik_kunci_ssh() {
 rumah_pengguna() { getent passwd "$PENGGUNA" | cut -d: -f6; }
 
 siapkan_pengguna() {
-  local berkas_kunci=$1 rumah otorisasi baris isi
+  local berkas_kunci=$1 rumah otorisasi baris isi ditambah=0
   if ! id "$PENGGUNA" >/dev/null 2>&1; then
     info "Membuat user $PENGGUNA"
     useradd --create-home --shell /bin/bash "$PENGGUNA"
@@ -96,15 +96,18 @@ siapkan_pengguna() {
   if [[ -n $berkas_kunci ]]; then
     while IFS= read -r baris; do
       isi=$(awk '{print $2}' <<<"$baris")
-      if ! grep -qF -- "$isi" "$otorisasi"; then
+      # Baris berkomentar tidak dihitung sebagai kunci yang sudah terpasang.
+      if ! grep -vE '^[[:space:]]*#' "$otorisasi" | grep -F -- "$isi" >/dev/null; then
         # Jangan menyambung ke baris terakhir yang tidak diakhiri baris baru.
         if [[ -s $otorisasi && -n $(tail -c 1 "$otorisasi") ]]; then
           printf '\n' >>"$otorisasi"
         fi
         printf '%s\n' "$baris" >>"$otorisasi"
         info "Kunci publik ditambahkan untuk $PENGGUNA"
+        ditambah=$((ditambah + 1))
       fi
     done < <(baris_kunci "$berkas_kunci")
+    ((ditambah > 0)) || info "Tidak ada kunci baru: isi $berkas_kunci sudah terpasang untuk $PENGGUNA"
   fi
   chown "$PENGGUNA:$PENGGUNA" "$otorisasi"
   chmod 600 "$otorisasi"
@@ -114,7 +117,7 @@ siapkan_pengguna() {
   if [[ $(passwd -S "$PENGGUNA" | awk '{print $2}') != P ]]; then
     [[ -t 0 ]] || gagal "$PENGGUNA belum punya password sudo. Jalankan dari terminal interaktif."
     info "Buat password sudo untuk $PENGGUNA, lalu simpan di password manager."
-    passwd "$PENGGUNA"
+    passwd "$PENGGUNA" || gagal "Password sudo belum dibuat. Jalankan ulang perintah yang sama."
   fi
 }
 
@@ -185,7 +188,7 @@ sidik_gpg() {
   printf '%s' "$hasil"
 }
 
-# Menggabungkan rotasi log ke daemon.json. Kode keluar 0 bila isi berubah.
+# Menggabungkan rotasi log ke daemon.json.
 atur_log_docker() {
   local sementara status=0
   install -d -m 755 /etc/docker
@@ -208,16 +211,23 @@ with open(sys.argv[1], "w") as f:
     f.write("\n")
 PY
   case $status in
-    0) install -m 0644 "$sementara" /etc/docker/daemon.json ;;
+    0) install -m 0644 "$sementara" /etc/docker/daemon.json || gagal "Tidak bisa menulis /etc/docker/daemon.json." ;;
     3) ;;
     *) gagal "/etc/docker/daemon.json tidak bisa dibaca sebagai JSON." ;;
   esac
   rm -f "$sementara"
-  return "$status"
+}
+
+# Benar bila daemon.json ditulis sesudah Docker mulai jalan, termasuk oleh pemakaian skrip
+# yang sebelumnya terputus.
+docker_belum_memuat_konfigurasi() {
+  local mulai
+  mulai=$(systemctl show --timestamp=unix -p ActiveEnterTimestamp --value docker)
+  (($(stat -c %Y /etc/docker/daemon.json) > ${mulai#@}))
 }
 
 pasang_docker() {
-  local paket sementara nama_rilis arsitektur log_berubah=0 sudah_jalan=0
+  local paket sementara nama_rilis arsitektur
   info "Docker Engine dan plugin Compose dari repositori resmi"
   for paket in docker.io docker-compose docker-compose-v2 docker-doc podman-docker containerd runc; do
     if terpasang "$paket"; then
@@ -245,20 +255,15 @@ Architectures: $arsitektur
 Signed-By: $KUNCI_DOCKER
 EOF
 
-  if systemctl is-active --quiet docker; then
-    sudah_jalan=1
-  fi
   # Ditulis sebelum Docker dipasang supaya berlaku sejak pertama kali jalan.
-  if atur_log_docker; then
-    log_berubah=1
-  fi
+  atur_log_docker
 
   apt_get update
   # --no-upgrade: menjalankan ulang skrip tidak boleh memutakhirkan Docker diam-diam.
   apt_get install -y --no-upgrade "${PAKET_DOCKER[@]}"
   systemctl enable --now docker
 
-  if ((log_berubah && sudah_jalan)); then
+  if docker_belum_memuat_konfigurasi; then
     info "Pengaturan log berubah, Docker dimulai ulang (container ikut dimulai ulang)"
     systemctl restart docker
   fi
@@ -284,9 +289,8 @@ atur_firewall() {
 }
 
 atur_fail2ban() {
-  local berubah=0
   info "fail2ban untuk SSH"
-  if pasang_berkas /etc/fail2ban/jail.d/integrasi.local 0644 <<'EOF'; then
+  pasang_berkas /etc/fail2ban/jail.d/integrasi.local 0644 <<'EOF' || true
 # Dikelola infra/scripts/harden.sh. Batas ban memakai nilai bawaan Ubuntu.
 # mode = aggressive: di server yang hanya menerima kunci, mode bawaan tidak menghitung
 # percobaan ke root dengan kunci salah.
@@ -295,14 +299,10 @@ enabled = true
 backend = systemd
 mode = aggressive
 EOF
-    berubah=1
-  fi
   systemctl enable fail2ban
-  if ((berubah)); then
-    systemctl restart fail2ban
-  else
-    systemctl start fail2ban
-  fi
+  # Selalu dimulai ulang supaya yang berjalan sama dengan berkas di disk, juga setelah
+  # pemakaian skrip yang terputus. Daftar blokir tersimpan dan dipasang lagi.
+  systemctl restart fail2ban
 }
 
 isi_dropin_ssh() {
@@ -317,15 +317,18 @@ MaxAuthTries 3
 EOF
 }
 
-# Nilai yang benar-benar dipakai sshd, untuk root dan user ops.
+# Nilai yang benar-benar dipakai sshd, untuk root dan user ops, dari loopback dan dari luar
+# (192.0.2.1 alamat contoh), supaya blok Match tidak lolos.
 ssh_sudah_terkunci() {
-  local siapa hasil nilai
+  local siapa asal hasil nilai
   for siapa in root "$PENGGUNA"; do
-    hasil=$(sshd -T -C "user=$siapa,host=localhost,addr=127.0.0.1") || return 1
-    for nilai in 'permitrootlogin no' 'passwordauthentication no' \
-      'kbdinteractiveauthentication no' 'pubkeyauthentication yes' \
-      'authenticationmethods publickey' 'maxauthtries 3'; do
-      grep -qx -- "$nilai" <<<"$hasil" || return 1
+    for asal in 127.0.0.1 192.0.2.1; do
+      hasil=$(sshd -T -C "user=$siapa,host=localhost,addr=$asal") || return 1
+      for nilai in 'permitrootlogin no' 'passwordauthentication no' \
+        'kbdinteractiveauthentication no' 'pubkeyauthentication yes' \
+        'authenticationmethods publickey' 'maxauthtries 3'; do
+        grep -qx -- "$nilai" <<<"$hasil" || return 1
+      done
     done
   done
 }
@@ -348,6 +351,10 @@ kunci_ssh() {
   local cadangan ada=0
   install -d -m 755 /run/sshd
   if cmp -s <(isi_dropin_ssh) "$DROPIN_SSH" && ssh_sudah_terkunci; then
+    # sshd yang sedang jalan bisa masih memakai konfigurasi lama bila pemakaian sebelumnya
+    # terputus setelah menulis berkas.
+    sshd -t || gagal "Konfigurasi sshd tidak lolos uji (sshd -t)."
+    systemctl try-reload-or-restart ssh || gagal "sshd gagal dimuat ulang."
     info "SSH sudah terkunci"
     return 0
   fi
@@ -356,7 +363,7 @@ kunci_ssh() {
   fi
 
   info "Mengunci SSH: hanya kunci, tanpa root, tanpa password"
-  cadangan=$(mktemp)
+  cadangan=$(mktemp) || gagal "mktemp"
   if [[ -f $DROPIN_SSH ]]; then
     cp -p "$DROPIN_SSH" "$cadangan"
     ada=1
@@ -370,7 +377,9 @@ kunci_ssh() {
     systemctl try-reload-or-restart ssh || true
   }
 
-  isi_dropin_ssh | install -m 0644 /dev/stdin "$DROPIN_SSH"
+  # Jangan memakai "install /dev/stdin": install bawaan Ubuntu 26.04 gagal bila berkas
+  # tujuan sudah ada.
+  pasang_berkas "$DROPIN_SSH" 0644 < <(isi_dropin_ssh) || true
   if ! sshd -t || ! ssh_sudah_terkunci; then
     kembalikan
     gagal "Konfigurasi SSH tidak berlaku seperti seharusnya. Sudah dikembalikan."
@@ -425,6 +434,9 @@ main() {
   if kunci_ssh; then
     info "Selesai. Sebelum menutup sesi ini, buka sesi SSH baru dan pastikan masih bisa masuk."
     info "Lanjutkan dengan verify-host.sh."
+  elif ssh_sudah_terkunci; then
+    info "Konfigurasi SSH sudah menolak root dan password, tetapi $DROPIN_SSH berbeda dari versi skrip ini."
+    info "Untuk memperbaruinya, jalankan dengan sudo dari sesi SSH $PENGGUNA yang masuk memakai kunci."
   else
     cat <<EOF
 

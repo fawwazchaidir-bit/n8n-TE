@@ -24,18 +24,21 @@ cek() {
 }
 sama() { [[ $1 == "$2" ]]; }
 
-# Menyamarkan alamat IPv4 dan IPv6 (jam seperti 08:00:00 tidak ikut).
+# Menyamarkan alamat IPv4 dan IPv6, termasuk bentuk ringkas (::). Jam seperti 08:00:00 dan
+# nama seperti APT::Periodic tidak ikut.
 saring() {
   sed -E \
     -e 's/([0-9]{1,3}\.){3}[0-9]{1,3}/***/g' \
     -e 's/([0-9A-Fa-f]{1,4}:){4,7}[0-9A-Fa-f]{1,4}/***/g' \
-    -e 's/([0-9A-Fa-f]{1,4}:){1,6}:([0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){0,5})?/***/g'
+    -e 's/(^|[^0-9A-Za-z_:])(([0-9A-Fa-f]{1,4}:){0,6}[0-9A-Fa-f]{1,4})?::(([0-9A-Fa-f]{1,4}:){0,6}[0-9A-Fa-f]{1,4})?/\1***/g'
 }
 
 if ((EUID != 0)); then
   echo "Jalankan dengan sudo." >&2
   exit 2
 fi
+# Pesan galat juga disamarkan karena ikut tersalin ke bukti.
+exec 2> >(saring >&2)
 
 skrip_dir=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 versi=$(git -C "$skrip_dir" rev-parse --short HEAD 2>/dev/null || echo "tidak diketahui")
@@ -52,7 +55,7 @@ if id "$PENGGUNA" >/dev/null 2>&1; then
   cek "password sudo sudah dibuat" sama "$(passwd -S "$PENGGUNA" | awk '{print $2}')" P
   jumlah_kunci=0
   if [[ -s $otorisasi ]]; then
-    jumlah_kunci=$(ssh-keygen -l -f "$otorisasi" 2>/dev/null | wc -l)
+    jumlah_kunci=$(ssh-keygen -l -f "$otorisasi" 2>/dev/null | wc -l || true)
   fi
   cek "kunci publik terpasang: $jumlah_kunci" test "$jumlah_kunci" -ge 1
 else
@@ -63,11 +66,16 @@ bagian "2. SSH: konfigurasi efektif"
 install -d -m 755 /run/sshd
 for siapa in root "$PENGGUNA"; do
   efektif=$(sshd -T -C "user=$siapa,host=localhost,addr=127.0.0.1" || true)
+  # 192.0.2.1 alamat contoh, mewakili koneksi dari luar server.
+  dari_luar=$(sshd -T -C "user=$siapa,host=localhost,addr=192.0.2.1" || true)
   for nilai in 'permitrootlogin no' 'passwordauthentication no' 'kbdinteractiveauthentication no' \
     'authenticationmethods publickey' 'maxauthtries 3'; do
-    cek "$siapa: $nilai" grep -qx -- "$nilai" <<<"$efektif"
+    cek "$siapa: $nilai" sama "$(grep -cx -- "$nilai" <<<"$efektif"$'\n'"$dari_luar" || true)" 2
   done
 done
+jumlah_match=$(cat /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null |
+  grep -ciE '^[[:space:]]*match[[:space:]]' || true)
+cek "tidak ada blok Match yang bisa melonggarkan aturan di atas" sama "$jumlah_match" 0
 
 bagian "3. SSH: uji login langsung ke sshd server ini"
 readonly OPSI_SSH=(-F /dev/null -p 22 -o BatchMode=yes -o ConnectTimeout=10 -o LogLevel=ERROR
@@ -123,6 +131,10 @@ pulihkan_root() {
   rm -rf "$sementara"
 }
 trap pulihkan_root EXIT
+# Sinyal diubah jadi exit biasa supaya pemulihan di atas pasti jalan.
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 ssh-keygen -q -t ed25519 -N '' -C verify-host-sementara -f "$sementara/kunci"
 install -d -m 700 /root/.ssh
 {
@@ -143,7 +155,7 @@ else
   fi
 fi
 pulihkan_root
-trap - EXIT
+trap - EXIT HUP INT TERM
 
 bagian "4. Firewall (ufw)"
 status_ufw=$(ufw status verbose || true)
@@ -163,10 +175,16 @@ else
 fi
 
 bagian "6. Pembaruan keamanan otomatis"
-otomatis=""
-eval "$(apt-config shell otomatis APT::Periodic::Unattended-Upgrade)"
+otomatis="" daftar="" harian=""
+eval "$(apt-config shell otomatis APT::Periodic::Unattended-Upgrade \
+  daftar APT::Periodic::Update-Package-Lists harian APT::Periodic::Enable)"
 cek "APT::Periodic::Unattended-Upgrade = 1" sama "$otomatis" 1
-cek "timer apt-daily-upgrade aktif" systemctl is-enabled --quiet apt-daily-upgrade.timer
+cek "APT::Periodic::Update-Package-Lists = 1" sama "$daftar" 1
+cek "tugas harian apt tidak dimatikan (APT::Periodic::Enable)" test "$harian" != 0
+for timer in apt-daily.timer apt-daily-upgrade.timer; do
+  cek "$timer menyala sekarang" systemctl is-active --quiet "$timer"
+  cek "$timer menyala setelah reboot" systemctl is-enabled --quiet "$timer"
+done
 cek "paket unattended-upgrades terpasang" \
   sama "$(dpkg-query -W -f='${db:Status-Status}' unattended-upgrades 2>/dev/null || true)" installed
 
@@ -191,6 +209,10 @@ if command -v docker >/dev/null; then
 import json, sys
 opsi = json.load(open("/etc/docker/daemon.json")).get("log-opts", {})
 sys.exit(0 if (opsi.get("max-size"), opsi.get("max-file")) == ("10m", "5") else 1)'
+  mulai_docker=$(systemctl show --timestamp=unix -p ActiveEnterTimestamp --value docker)
+  mulai_docker=${mulai_docker#@}
+  cek "docker sudah memuat daemon.json terbaru" \
+    test "$(stat -c %Y /etc/docker/daemon.json 2>/dev/null || echo 9999999999)" -le "${mulai_docker:-0}"
 else
   tidak "docker tidak terpasang"
 fi
