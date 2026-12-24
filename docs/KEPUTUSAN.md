@@ -1,6 +1,6 @@
 # Log Keputusan
 
-Sumber: "Instruksi Developer Fase 0 — Infrastruktur Integrasi n8n" (24 Des 2026), termasuk revisi v1.1.
+Sumber: "Instruksi Developer Fase 0 — Infrastruktur Integrasi n8n" (24 Des 2026), termasuk revisi v1.1 dan v1.2.
 Hanya sesi perencana dan pemilik yang mengubah keputusan.
 
 ## Keputusan dan asumsi
@@ -127,6 +127,13 @@ Kalau tidak ada baris yang dikembalikan, konsumen berhenti tanpa galat: event su
 | `edge` Caddy | 0,25 | 128 MB |
 
 Sisa sekitar 1,9 GB untuk sistem dan Gotenberg di fase B2, ditambah swap 4 GB.
+
+## Keputusan revisi v1.2 (D-21 dan D-22)
+
+| Kode | Keputusan |
+| --- | --- |
+| D-21 | Angka CI disetujui: runner `ubuntu-24.04`, `actions/checkout` v7.0.1 dikunci ke commit, gitleaks 8.30.1 dengan checksum. Image Postgres CI **diganti ke `postgres:17.x` dengan digest** sesuai D-08 (menjawab M-4) |
+| D-22 | Versi Node di CI dikunci lewat `actions/setup-node` (dikunci ke commit), memakai versi mayor Node yang sama dengan image n8n yang dikunci di F0-3. Sampai F0-3, pakai Node 24 LTS |
 
 ## Keputusan pemilik di luar tabel
 

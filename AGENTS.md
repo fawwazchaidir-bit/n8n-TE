@@ -27,3 +27,12 @@ yang berlaku tercatat di docs/KEPUTUSAN.md.
 9. Angka konfigurasi berasal dari instruksi atau docs/KEPUTUSAN.md. Angka baru
    diajukan lewat "PERTANYAAN UNTUK PERENCANA" di PR.
 10. Dokumen ditulis dalam bahasa Indonesia.
+
+## Aturan repo public
+Dari revisi v1.1 instruksi. Repo ini public, jadi aturan berikut wajib.
+
+- Tidak ada rahasia, nilai `.env`, token, atau kunci dalam bentuk apa pun, termasuk di riwayat commit. Gitleaks di CI menjadi gerbang wajib.
+- Tidak ada data pribadi: nama, email, atau nomor HP orang sungguhan, baik di sampel event, bukti, maupun ekspor workflow. Sampel memakai data fiktif.
+- Ekspor workflow selalu disaring (nama dan email pemilik, `pinData`, ID kredensial).
+- Laporan bukti di PR tidak memuat IP admin, isi `authorized_keys`, atau tangkapan layar yang memperlihatkan data produksi.
+- Dokumen yang mengutip dokumen internal lain cukup merujuk nama dan bagiannya, tanpa menyalin isi panjang.
