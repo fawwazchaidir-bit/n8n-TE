@@ -35,7 +35,7 @@ Runbook berada di `docs/runbook/` dan ditambahkan oleh paketnya masing-masing.
 
 | Berkas | Dibuat di |
 | --- | --- |
-| `01-provision-server.md` | F0-2 |
+| [`01-provision-server.md`](docs/runbook/01-provision-server.md) | F0-2 |
 | `02-deploy-stack.md` | F0-3 |
 | `03-backup-restore.md` | F0-8 |
 | `04-promosi-workflow.md` | F0-9 |

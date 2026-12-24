@@ -44,6 +44,7 @@ env.*
 kunci*.txt
 *encryption_key*
 *master_key*
+*master-key*
 .pgpass
 *.p12
 *.pfx
@@ -52,7 +53,7 @@ kunci*.txt
 *_ed25519
 *.sql
 !db/migrations/*.sql
-!infra/**/*.sql
+!infra/postgres/**/*.sql
 *.sqlite
 *.sqlite3
 *.bak
