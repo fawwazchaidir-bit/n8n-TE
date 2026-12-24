@@ -7,12 +7,13 @@
 
 ## Kesimpulan
 
-**Belum layak merge.** Tidak ada Blocker, ada 6 Mayor. Kualitas CI baik; masalah
+**Belum layak merge.** Tidak ada Blocker, ada 5 Mayor terbuka
+(M-1 ditutup lewat keputusan pemilik). Kualitas CI baik; masalah
 utamanya PR belum mengikuti revisi v1.1.
 
 | Kode | Tingkat | Temuan | Penanggung jawab |
 | --- | --- | --- | --- |
-| M-1 | Mayor | Repo masih public, bertentangan dengan v1.1 | Pemilik |
+| M-1 | Ditutup | Repo public: dikonfirmasi pemilik, risiko diterima | Perencana (perbarui instruksi) |
 | M-2 | Mayor | `main` belum dilindungi | Pemilik |
 | M-3 | Mayor | D-04 sampai D-20 tidak ada di `docs/KEPUTUSAN.md` | Developer |
 | M-4 | Mayor | CI memakai Postgres 16, v1.1 menetapkan 17 | Developer |
@@ -21,18 +22,19 @@ utamanya PR belum mengikuti revisi v1.1.
 
 ## Mayor
 
-### M-1. Repo masih public
-v1.1 menulis: "Pemilik wajib mengubah repo n8n-TE menjadi private sekarang."
-API GitHub menunjukkan `visibility: public`. PR dan `docs/KEPUTUSAN.md:24` mencatat
-keputusan pemilik untuk tetap public. Auditor tidak bisa memverifikasi keputusan itu
-atau mana yang lebih baru.
+### M-1. Repo public (ditutup, risiko diterima pemilik)
+v1.1 mewajibkan repo private. Pada 24 Des 2026 pemilik mengonfirmasi ke sesi auditor
+bahwa repo **tetap public**. Ini sesuai dengan catatan di `docs/KEPUTUSAN.md:24`.
 
-Dampak: pemindai baru berjalan setelah push. Di repo public, rahasia yang ter-push
-sudah terbuka sebelum CI sempat merah.
+Risiko yang tersisa: pemindai CI baru berjalan setelah push, jadi rahasia yang ter-push
+sudah terbuka sebelum CI merah. Rahasia yang pernah ter-push harus dianggap bocor dan
+diganti, bukan cukup dihapus. Karena itu M-2 dan M-6 makin penting.
 
-Perbaikan: pemilik memilih satu, lalu catatan di `docs/KEPUTUSAN.md` disesuaikan.
-Auditor menyarankan private. Cek dulu paket GitHub-nya: proteksi branch pada repo
-private umumnya butuh paket berbayar (berpengaruh ke M-2).
+Mitigasi yang sudah aktif menurut API GitHub: secret scanning dan push protection.
+Keduanya terutama mengenali format token penyedia umum, bukan kunci acak milik proyek ini.
+
+Tindak lanjut: perencana memperbarui A-04 dan bagian "Hal mendesak" di v1.1 supaya
+instruksi dan `docs/KEPUTUSAN.md` tidak bertentangan.
 
 ### M-2. `main` belum dilindungi
 API: `Branch not protected`, daftar ruleset kosong. Instruksi mensyaratkan ini
