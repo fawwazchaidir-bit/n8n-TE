@@ -1,4 +1,4 @@
-# AGENTS.md — trilogikaedutama-integrasi
+# AGENTS.md — n8n-TE
 
 Repo infrastruktur integrasi Trilogika Edutama: n8n self-host, Integration DB,
 workflow, dan runbook. Instruksi kerja berasal dari sesi perencana; keputusan
