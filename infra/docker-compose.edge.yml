@@ -1,0 +1,41 @@
+# Project "edge": Caddy, satu-satunya yang membuka port ke publik (paket F0-3).
+# Jaringan edge_prod dan edge_staging dibuat oleh infra/scripts/deploy.sh.
+name: edge
+
+services:
+  caddy:
+    image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+    restart: unless-stopped
+    ports:
+      # Hanya IPv4: lewat IPv6 alamat asli pengirim tidak terbaca.
+      - "0.0.0.0:80:80"
+      - "0.0.0.0:443:443"
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      # Satu folder, bukan satu berkas, supaya Caddyfile baru terbaca saat "reload".
+      - ./caddy:/etc/caddy:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [edge_prod, edge_staging]
+    cpus: 0.25
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+volumes:
+  # Berisi sertifikat TLS dan akun ACME.
+  caddy_data:
+  caddy_config:
+
+networks:
+  edge_prod:
+    external: true
+  edge_staging:
+    external: true

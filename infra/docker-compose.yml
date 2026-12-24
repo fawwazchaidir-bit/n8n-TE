@@ -1,0 +1,174 @@
+# Satu instance n8n: n8n, task runner, dan Postgres (paket F0-3).
+# Berkas ini dipakai dua kali, sebagai project "prod" dan "staging":
+#   docker compose --env-file infra/instance/prod.conf -f infra/docker-compose.yml ...
+# Di server, jalankan lewat infra/scripts/deploy.sh (docs/runbook/02-deploy-stack.md).
+#
+# Rahasia tidak ada di berkas ini. Semuanya berkas di /etc/integrasi/<instance>/.
+# Penjelasan tiap variabel ada di infra/.env.example.
+name: ${INSTANCE:?}
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:?}
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_admin_password
+      TZ: Asia/Jakarta
+    secrets:
+      - db_admin_password
+      - db_n8n_password
+      - db_integ_owner_password
+      - db_integ_app_password
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      # Membuat database n8n dan integration beserta perannya, hanya saat volume masih kosong.
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    networks: [db]
+    cpus: ${POSTGRES_CPUS:?}
+    mem_limit: ${POSTGRES_MEMORY:?}
+    healthcheck:
+      # Lewat TCP: server sementara saat inisialisasi belum mendengarkan di TCP.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-q"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+  n8n:
+    image: ${N8N_IMAGE:?}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      # Hanya berisi INTEGRATION_MASTER_KEY.
+      - ${SECRETS_DIR:-/etc/integrasi}/${INSTANCE:?}/master.env
+    environment:
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: postgres
+      DB_POSTGRESDB_PORT: "5432"
+      DB_POSTGRESDB_DATABASE: n8n
+      DB_POSTGRESDB_USER: n8n
+      DB_POSTGRESDB_PASSWORD_FILE: /run/secrets/db_n8n_password
+      N8N_ENCRYPTION_KEY_FILE: /run/secrets/n8n_encryption_key
+      N8N_HOST: ${N8N_DOMAIN:?}
+      N8N_PROTOCOL: https
+      N8N_PORT: "5678"
+      N8N_LISTEN_ADDRESS: 0.0.0.0
+      N8N_WEBHOOK_URL: https://${N8N_DOMAIN:?}/
+      # Alamat editor lewat SSH tunnel (D-04).
+      N8N_EDITOR_BASE_URL: ${EDITOR_URL:?}
+      N8N_PROXY_HOPS: "1"
+      GENERIC_TIMEZONE: Asia/Jakarta
+      TZ: Asia/Jakarta
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      EXECUTIONS_DATA_SAVE_ON_SUCCESS: none
+      EXECUTIONS_DATA_SAVE_ON_ERROR: all
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: "336"
+      # Code node membaca INTEGRATION_MASTER_KEY lewat $env. Risikonya ada di
+      # docs/KEPUTUSAN.md. Karena $env memperlihatkan seluruh environment container ini,
+      # rahasia lain WAJIB lewat variabel _FILE, jangan sebagai nilai langsung.
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      NODE_FUNCTION_ALLOW_BUILTIN: crypto
+      # Task runner mode external (D-07). Allowlist modul yang berlaku untuk Code node
+      # ada di runners/n8n-task-runners.json, bukan di variabel di atas.
+      N8N_RUNNERS_MODE: external
+      N8N_RUNNERS_BROKER_LISTEN_ADDRESS: 0.0.0.0
+      N8N_RUNNERS_AUTH_TOKEN_FILE: /run/secrets/runners_auth_token
+      N8N_PYTHON_ENABLED: "false"
+      # Sama dengan bawaan 3.7.6, ditulis supaya tidak berubah diam-diam saat naik versi:
+      # node berkas tidak bisa membaca /run/secrets, dan node perintah shell dimatikan.
+      N8N_RESTRICT_FILE_ACCESS_TO: "~/.n8n-files"
+      N8N_BLOCK_FILE_ACCESS_TO_N8N_FILES: "true"
+      NODES_EXCLUDE: '["n8n-nodes-base.executeCommand","n8n-nodes-base.localFileTrigger"]'
+    secrets:
+      - db_n8n_password
+      - n8n_encryption_key
+      - runners_auth_token
+    volumes:
+      - n8n_data:/home/node/.n8n
+    ports:
+      # Editor hanya di loopback server, dibuka lewat SSH tunnel.
+      - "127.0.0.1:${EDITOR_PORT:?}:5678"
+    networks:
+      db: {}
+      broker: {}
+      edge:
+        aliases: ["n8n-${INSTANCE:?}"]
+    cpus: ${N8N_CPUS:?}
+    mem_limit: ${N8N_MEMORY:?}
+    healthcheck:
+      # readiness ikut gagal bila database mati; /healthz tidak.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5678/healthz/readiness"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 180s
+
+  runners:
+    # Menjalankan Code node, terpisah dari n8n. Image distroless: tanpa shell, user 65532.
+    image: ${RUNNERS_IMAGE:?}
+    restart: unless-stopped
+    command: ["javascript"]
+    depends_on:
+      n8n:
+        condition: service_healthy
+    env_file:
+      # D-07: hanya INTEGRATION_MASTER_KEY yang diteruskan ke container runner.
+      - ${SECRETS_DIR:-/etc/integrasi}/${INSTANCE:?}/master.env
+    environment:
+      N8N_RUNNERS_TASK_BROKER_URI: http://n8n:5679
+      N8N_RUNNERS_AUTH_TOKEN_FILE: /run/secrets/runners_auth_token
+      GENERIC_TIMEZONE: Asia/Jakarta
+      TZ: Asia/Jakarta
+    secrets:
+      - runners_auth_token
+    volumes:
+      - ./runners/n8n-task-runners.json:/etc/n8n-task-runners.json:ro
+    networks: [broker]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: ${RUNNER_CPUS:?}
+    mem_limit: ${RUNNER_MEMORY:?}
+    healthcheck:
+      test:
+        - CMD
+        - /usr/local/bin/node
+        - -e
+        - "fetch('http://127.0.0.1:5680/healthz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+secrets:
+  db_admin_password:
+    file: ${SECRETS_DIR:-/etc/integrasi}/${INSTANCE:?}/db_admin_password
+  db_n8n_password:
+    file: ${SECRETS_DIR:-/etc/integrasi}/${INSTANCE:?}/db_n8n_password
+  db_integ_owner_password:
+    file: ${SECRETS_DIR:-/etc/integrasi}/${INSTANCE:?}/db_integ_owner_password
+  db_integ_app_password:
+    file: ${SECRETS_DIR:-/etc/integrasi}/${INSTANCE:?}/db_integ_app_password
+  n8n_encryption_key:
+    file: ${SECRETS_DIR:-/etc/integrasi}/${INSTANCE:?}/n8n_encryption_key
+  runners_auth_token:
+    file: ${SECRETS_DIR:-/etc/integrasi}/${INSTANCE:?}/runners_auth_token
+
+volumes:
+  pg_data:
+  n8n_data:
+
+networks:
+  # Tanpa jalan keluar: Postgres dan runner tidak bisa menghubungi internet.
+  db:
+    internal: true
+  broker:
+    internal: true
+  # Satu jaringan per instance ke Caddy, supaya staging tidak bisa menjangkau prod (D-19).
+  edge:
+    name: edge_${INSTANCE:?}
+    external: true

@@ -36,7 +36,7 @@ Runbook berada di `docs/runbook/` dan ditambahkan oleh paketnya masing-masing.
 | Berkas | Dibuat di |
 | --- | --- |
 | [`01-provision-server.md`](docs/runbook/01-provision-server.md) | F0-2 |
-| `02-deploy-stack.md` | F0-3 |
+| [`02-deploy-stack.md`](docs/runbook/02-deploy-stack.md) | F0-3 |
 | `03-backup-restore.md` | F0-8 |
 | `04-promosi-workflow.md` | F0-9 |
 | `05-insiden.md` | F0-7 |
@@ -49,8 +49,8 @@ Runbook berada di `docs/runbook/` dan ditambahkan oleh paketnya masing-masing.
 | --- | --- |
 | Pemindai rahasia (gitleaks) atas seluruh riwayat dan berkas | F0-1 |
 | `shellcheck` untuk skrip shell | F0-1, ada isi sejak F0-2 |
-| Validasi JSON di `workflows/` dan `samples/` | F0-1, ada isi sejak F0-6 |
-| Validasi Docker Compose | F0-3 |
+| Validasi JSON di `workflows/`, `samples/`, dan `infra/` | F0-1, ada isi sejak F0-3 |
+| Validasi Docker Compose, image terkunci versi dan digest, dan Caddyfile | F0-3 |
 | Migrasi dijalankan dua kali di Postgres 17 sementara | F0-5 |
 | Tes vektor tanda tangan | F0-6 |
 

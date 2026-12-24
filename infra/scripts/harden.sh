@@ -41,6 +41,25 @@ terpasang() {
 
 apt_get() { apt-get -o DPkg::Lock::Timeout=600 "$@"; }
 
+# DPkg::Lock::Timeout tidak berlaku untuk lock daftar paket, jadi "update" diulang sendiri
+# selama pembaruan otomatis atau proses apt lain masih memegangnya (paling lama 10 menit).
+perbarui_daftar_paket() {
+  local percobaan keluaran
+  for ((percobaan = 1; percobaan <= 60; percobaan++)); do
+    if keluaran=$(apt_get update 2>&1); then
+      printf '%s\n' "$keluaran"
+      return 0
+    fi
+    if [[ $keluaran != *"Could not get lock"* ]]; then
+      printf '%s\n' "$keluaran" >&2
+      gagal "apt-get update gagal."
+    fi
+    info "apt sedang dipakai proses lain, dicoba lagi dalam 10 detik ($percobaan/60)"
+    sleep 10
+  done
+  gagal "apt masih terkunci setelah 10 menit. Tunggu proses lain selesai, lalu jalankan ulang."
+}
+
 # Menulis stdin ke $1 (mode $2). Kode keluar 0 bila isi berubah, 1 bila sudah sama.
 pasang_berkas() {
   local tujuan=$1 mode=$2 sementara
@@ -123,7 +142,7 @@ siapkan_pengguna() {
 
 pasang_paket_dasar() {
   info "Memasang paket dasar"
-  apt_get update
+  perbarui_daftar_paket
   apt_get install -y --no-upgrade openssh-server ufw fail2ban python3-systemd \
     unattended-upgrades ca-certificates curl gnupg python3 tzdata
 }
@@ -258,7 +277,7 @@ EOF
   # Ditulis sebelum Docker dipasang supaya berlaku sejak pertama kali jalan.
   atur_log_docker
 
-  apt_get update
+  perbarui_daftar_paket
   # --no-upgrade: menjalankan ulang skrip tidak boleh memutakhirkan Docker diam-diam.
   apt_get install -y --no-upgrade "${PAKET_DOCKER[@]}"
   systemctl enable --now docker
@@ -374,6 +393,7 @@ kunci_ssh() {
     else
       rm -f "$DROPIN_SSH"
     fi
+    rm -f "$cadangan"
     systemctl try-reload-or-restart ssh || true
   }
 

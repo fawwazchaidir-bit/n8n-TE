@@ -83,7 +83,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: docker compose config
+      - name: docker compose config dan penguncian image
         run: |
           set -euo pipefail
           if [ ! -f infra/docker-compose.yml ]; then
@@ -94,8 +94,32 @@ jobs:
             echo "::notice::infra/docker-compose.yml belum ada (mulai F0-3), dilewati"
             exit 0
           fi
-          # --quiet supaya nilai variabel tidak tercetak di log.
-          docker compose -f infra/docker-compose.yml config --quiet
+          # Nilai contoh hanya supaya compose bisa divalidasi. Dari berkas rahasia, "config"
+          # hanya membaca master.env; berkas lain tidak perlu dibuat.
+          export SECRETS_DIR="$RUNNER_TEMP/rahasia"
+          for instance in prod staging; do
+            mkdir -p "$SECRETS_DIR/$instance"
+            echo 'INTEGRATION_MASTER_KEY=contoh' >"$SECRETS_DIR/$instance/master.env"
+          done
+          periksa() {
+            # --quiet supaya nilai variabel tidak tercetak di log.
+            docker compose "$@" config --quiet
+            docker compose "$@" config --images >>"$RUNNER_TEMP/image.txt"
+          }
+          : >"$RUNNER_TEMP/image.txt"
+          for instance in prod staging; do
+            periksa --env-file "infra/instance/${instance}.conf" -f infra/docker-compose.yml
+          done
+          periksa -f infra/docker-compose.edge.yml
+          docker run --rm --network none -v "$PWD/infra/caddy:/etc/caddy:ro" \
+            "$(docker compose -f infra/docker-compose.edge.yml config --images)" \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          # Aturan keras 2: semua image dikunci dengan versi dan digest, tanpa latest.
+          sort -u "$RUNNER_TEMP/image.txt"
+          if grep -vE '^[a-z0-9./_-]+:[0-9][A-Za-z0-9._-]*@sha256:[0-9a-f]{64}$' "$RUNNER_TEMP/image.txt"; then
+            echo "::error::Ada image yang tidak dikunci dengan versi dan digest"
+            exit 1
+          fi
 
   shellcheck:
     name: shellcheck
@@ -177,7 +201,7 @@ jobs:
           fi
 
   json:
-    name: Validasi JSON workflows dan samples
+    name: Validasi JSON workflows, samples, dan infra
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -187,9 +211,9 @@ jobs:
       - name: Validasi JSON
         run: |
           set -euo pipefail
-          mapfile -t files < <(git ls-files 'workflows/*.json' 'samples/*.json')
+          mapfile -t files < <(git ls-files 'workflows/*.json' 'samples/*.json' 'infra/*.json')
           if [ "${#files[@]}" -eq 0 ]; then
-            echo "::notice::Belum ada JSON di workflows/ atau samples/ (mulai F0-6), dilewati"
+            echo "::notice::Belum ada JSON di workflows/, samples/, atau infra/, dilewati"
             exit 0
           fi
           status=0
@@ -208,10 +232,10 @@ jobs:
         with:
           persist-credentials: false
 
-      # D-22: Node 24 LTS sampai F0-3, lalu mengikuti versi mayor image n8n.
+      # D-22: mengikuti Node di image n8n yang dikunci (n8n 3.7.6 memakai Node 26.15.1).
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24.24.0"
+          node-version: "26.15.1"
 
       - name: node --test
         run: |
