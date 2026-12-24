@@ -206,17 +206,26 @@ jobs:
         with:
           persist-credentials: false
 
+      # D-22: Node 24 LTS sampai F0-3, lalu mengikuti versi mayor image n8n.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.24.0"
+
       - name: node --test
         run: |
           set -euo pipefail
+          node --version
+          mapfile -t files < <(git ls-files 'tests/*.test.mjs')
           if [ ! -f tests/fms1.js ]; then
+            if [ "${#files[@]}" -gt 0 ]; then
+              echo "::error::Ada tests/*.test.mjs tetapi tests/fms1.js tidak ada"
+              exit 1
+            fi
             echo "::notice::tests/fms1.js belum ada (mulai F0-6), dilewati"
             exit 0
           fi
-          mapfile -t files < <(git ls-files 'tests/*.test.mjs')
           if [ "${#files[@]}" -eq 0 ]; then
             echo "::error::tests/fms1.js ada tetapi tidak ada tests/*.test.mjs"
             exit 1
           fi
-          node --version
           node --test "${files[@]}"
