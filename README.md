@@ -51,7 +51,7 @@ Runbook berada di `docs/runbook/` dan ditambahkan oleh paketnya masing-masing.
 | `shellcheck` untuk skrip shell | F0-1, ada isi sejak F0-2 |
 | Validasi JSON di `workflows/` dan `samples/` | F0-1, ada isi sejak F0-6 |
 | Validasi Docker Compose | F0-3 |
-| Migrasi dijalankan dua kali di Postgres 16 sementara | F0-5 |
+| Migrasi dijalankan dua kali di Postgres 17 sementara | F0-5 |
 | Tes vektor tanda tangan | F0-6 |
 
 Pemeriksaan yang berkasnya belum ada dilewati dan tercatat sebagai `notice` di run CI.

@@ -139,14 +139,16 @@ Sisa sekitar 1,9 GB untuk sistem dan Gotenberg di fase B2, ditambah swap 4 GB.
 Postgres 17 (D-08), Caddy 2, dan n8n dikunci ke versi
 stabil terbaru saat F0-3 dikerjakan. Nomor versi n8n persisnya dicatat di sini.
 
+Image Postgres untuk CI: `postgres:17.12` (rilis minor 17 terbaru per 24 Des 2026), digest
+`sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57`.
+
 ## Angka baru yang diajukan (menunggu persetujuan perencana)
 
 Dipakai CI sejak F0-1. Image dan checksum dikunci supaya tidak berubah diam-diam.
-Image Postgres CI masih 16.16. D-08 menetapkan 17 (temuan audit M-4, belum dikerjakan).
 
 | Butir | Nilai | Dipakai di |
 | --- | --- | --- |
 | Runner CI | `ubuntu-24.04` (shellcheck 0.9.0 bawaan) | `.github/workflows/ci.yml` |
 | `actions/checkout` | `v7.0.1`, commit `3d3c42e5aac5ba805825da76410c181273ba90b1` | `.github/workflows/ci.yml` |
 | gitleaks | `8.30.1`, SHA-256 `551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb` (linux x64) | `.github/workflows/ci.yml` |
-| Image Postgres untuk CI | `postgres:16.16`, digest `sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084` | `.github/workflows/ci.yml` |
+| Image Postgres untuk CI | `postgres:17.12`, digest `sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57` | `.github/workflows/ci.yml` |
