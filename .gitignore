@@ -10,6 +10,12 @@ secrets/
 *.secret
 *.secrets
 *credentials*.json
+# Berkas di workflows/ dan samples/ yang namanya memuat "credentials" tetap boleh masuk
+# (misalnya workflows/credentials-check.json), kecuali ekspor bernama credentials.json.
+!workflows/*credentials*.json
+!samples/**/*credentials*.json
+workflows/credentials.json
+samples/**/credentials.json
 
 # Hasil backup dan arsip (volume data n8n memuat kunci enkripsi)
 backups/

@@ -55,3 +55,7 @@ Runbook berada di `docs/runbook/` dan ditambahkan oleh paketnya masing-masing.
 | Tes vektor tanda tangan | F0-6 |
 
 Pemeriksaan yang berkasnya belum ada dilewati dan tercatat sebagai `notice` di run CI.
+
+Batas pemindai rahasia: pengecualian bawaan gitleaks ikut berlaku, jadi isi
+`node_modules/` dan berkas seperti `.pdf` atau `.png` tidak dipindai. Jangan taruh
+rahasia atau tangkapan layar berisi rahasia dalam bentuk apa pun di repo.
