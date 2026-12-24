@@ -59,3 +59,8 @@ Pemeriksaan yang berkasnya belum ada dilewati dan tercatat sebagai `notice` di r
 Batas pemindai rahasia: pengecualian bawaan gitleaks ikut berlaku, jadi isi
 `node_modules/` dan berkas seperti `.pdf` atau `.png` tidak dipindai. Jangan taruh
 rahasia atau tangkapan layar berisi rahasia dalam bentuk apa pun di repo.
+
+Aturan password hanya mencakup variabel berakhiran `_PASSWORD` dan `PGPASSWORD`,
+dalam bentuk `NAMA=nilai` atau YAML satu per baris. JSON satu baris, perintah SQL
+`PASSWORD '...'`, dan `.pgpass` tidak tercakup. Di dokumen, tulis nama variabel di
+dalam backtick dan contoh nilai sebagai `<...>` atau `***`.

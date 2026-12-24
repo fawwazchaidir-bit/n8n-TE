@@ -47,6 +47,7 @@ jobs:
             [telegram]="https://api.telegram.org/bot${digits}:AA${hex:0:33}/sendMessage"
             [api]="ints_${hex}"
             [sandi]="POSTGRES_PASSWORD=${hex:0:6}"
+            [sandi_yaml]="  POSTGRES_PASSWORD: ${hex:0:6}"
           )
           for nama in "${!canary[@]}"; do
             dir="$(mktemp -d)"
@@ -229,4 +230,9 @@ jobs:
             echo "::error::tests/fms1.js ada tetapi tidak ada tests/*.test.mjs"
             exit 1
           fi
+          # node --test membaca argumen sebagai pola glob, jadi nama yang tidak lazim bisa
+          # terlewat tanpa galat. Nama seperti itu ditolak.
+          for f in "${files[@]}"; do
+            [[ "$f" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "::error::Nama berkas tes tidak didukung: $f"; exit 1; }
+          done
           node --test "${files[@]}"

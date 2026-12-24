@@ -139,7 +139,8 @@ Sisa sekitar 1,9 GB untuk sistem dan Gotenberg di fase B2, ditambah swap 4 GB.
 
 - 24 Des 2026: repo `n8n-TE` tetap **public** untuk fase awal, dikonfirmasi lagi oleh
   pemilik pada 24 Des 2026. Keputusan ini mengesampingkan A-04 dan bagian
-  "Hal mendesak" di v1.1. Status A-04 diperbarui oleh perencana.
+  "Hal mendesak" di v1.1. Status A-04 diperbarui oleh perencana. Revisi v1.2 menyatakan
+  instruksi sudah sejalan dengan keputusan ini (M-1 ditutup).
 
 ## Versi
 
