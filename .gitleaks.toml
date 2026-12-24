@@ -1,0 +1,40 @@
+# Aturan bawaan gitleaks ditambah pola rahasia proyek ini yang lolos dari aturan bawaan.
+title = "gitleaks n8n-TE"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "te-rahasia-api"
+description = "Rahasia API turunan (ints_ integrasi, fmsk_/fmss_ Finance)"
+regex = '''\b(?:ints|fmsk|fmss)_[A-Za-z0-9_-]{20,}'''
+keywords = ["ints_", "fmsk_", "fmss_"]
+
+[[rules]]
+id = "te-token-telegram"
+description = "Token bot Telegram, termasuk yang menempel di URL api.telegram.org"
+regex = '''(?:\bbot|\b)([0-9]{8,12}:AA[A-Za-z0-9_-]{32,35})'''
+secretGroup = 1
+keywords = [":aa"]
+
+[[rules]]
+id = "te-url-postgres"
+description = "Password di dalam URL koneksi Postgres"
+regex = '''postgres(?:ql)?://[^\s:@/'"]+:([^\s@/'"$*{<]{8,})@'''
+secretGroup = 1
+keywords = ["postgres"]
+
+[[rules]]
+id = "te-hex-berkonteks-rahasia"
+description = "Nilai 64 heksa (openssl rand -hex 32) di dekat kata kunci, rahasia, atau sandi"
+regex = '''(?i)(?:kunci|rahasia|sandi|password|secret|master|encryption)[^\n]{0,60}?\b([0-9a-f]{64})\b'''
+secretGroup = 1
+keywords = ["kunci", "rahasia", "sandi", "password", "secret", "master", "encryption"]
+
+# Vektor uji tanda tangan dari instruksi Fase 0 (nilai publik, dipakai F0-6).
+[[allowlists]]
+description = "Vektor uji FMS1"
+regexes = [
+  '''^a70c7bfcd6ecd57efd951934949329c4b5e1c770411ddb127afe47ac2be06501$''',
+  '''^fmss_test-secret$''',
+]

@@ -1,0 +1,222 @@
+name: CI
+
+# Berjalan di setiap PR. Pemeriksaan yang berkasnya belum ada dilewati dengan
+# "notice", lalu aktif sendiri begitu paket terkait menambahkan berkasnya.
+# Versi yang dikunci di sini dicatat di docs/KEPUTUSAN.md.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rahasia:
+    name: Pemindai rahasia (gitleaks)
+    runs-on: ubuntu-24.04
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Pasang gitleaks (versi dan checksum dikunci)
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+
+      - name: Uji diri, pemindai harus menangkap rahasia palsu
+        run: |
+          set -euo pipefail
+          # Nilai dibuat saat run, jadi tidak ada rahasia palsu yang tersimpan di repo.
+          # Gagal di sini berarti .gitleaks.toml rusak atau terlalu longgar.
+          hex="$(openssl rand -hex 32)"
+          digits="$(shuf -i 1000000000-9999999999 -n 1)"
+          declare -A canary=(
+            [kunci]="N8N_ENCRYPTION_KEY=${hex}"
+            [telegram]="https://api.telegram.org/bot${digits}:AA${hex:0:33}/sendMessage"
+            [api]="ints_${hex}"
+          )
+          for nama in "${!canary[@]}"; do
+            dir="$(mktemp -d)"
+            printf '%s\n' "${canary[$nama]}" > "$dir/canary.txt"
+            status=0
+            "$RUNNER_TEMP/gitleaks" dir -c .gitleaks.toml --no-banner --redact --exit-code 42 "$dir" >/dev/null 2>&1 || status=$?
+            if [ "$status" -ne 42 ]; then
+              echo "::error::gitleaks tidak menangkap rahasia uji '${nama}' (exit ${status})"
+              exit 1
+            fi
+          done
+
+      - name: Pindai seluruh riwayat dan semua berkas
+        run: |
+          set -euo pipefail
+          # Pengecualian hanya boleh lewat .gitleaks.toml supaya terlihat di diff,
+          # jadi .gitleaksignore dan komentar "gitleaks:allow" tidak dihormati.
+          find . -name .gitleaksignore -delete
+          opts=(--no-banner --redact --ignore-gitleaks-allow --verbose --max-archive-depth 2)
+          status=0
+          # Riwayat base dan PR: menangkap rahasia yang sudah dihapus, termasuk dari
+          # merge commit. Branch lain tidak ikut, supaya PR tidak merah karenanya.
+          "$RUNNER_TEMP/gitleaks" git "${opts[@]}" --log-opts="--full-history --diff-merges=separate HEAD" . || status=1
+          # Berkas: kondisi akhir yang akan di-merge.
+          "$RUNNER_TEMP/gitleaks" dir "${opts[@]}" . || status=1
+          exit "$status"
+
+  compose:
+    name: Validasi Docker Compose
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: docker compose config
+        run: |
+          set -euo pipefail
+          if [ ! -f infra/docker-compose.yml ]; then
+            if [ -n "$(git ls-files 'infra/*compose*.yml' 'infra/*compose*.yaml')" ]; then
+              echo "::error::Ada berkas compose di infra/ tetapi infra/docker-compose.yml tidak ada"
+              exit 1
+            fi
+            echo "::notice::infra/docker-compose.yml belum ada (mulai F0-3), dilewati"
+            exit 0
+          fi
+          # --quiet supaya nilai variabel tidak tercetak di log.
+          docker compose -f infra/docker-compose.yml config --quiet
+
+  shellcheck:
+    name: shellcheck
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Periksa semua skrip shell
+        run: |
+          set -euo pipefail
+          # Semua *.sh, ditambah berkas tanpa akhiran di infra/scripts/ yang ber-shebang shell.
+          mapfile -t files < <(git ls-files | while IFS= read -r f; do
+            case "$f" in
+              *.sh) printf '%s\n' "$f" ;;
+              infra/scripts/*) head -n 1 "$f" | grep -qE '^#!.*[/ ](ba|da)?sh( |$)' && printf '%s\n' "$f" ;;
+            esac
+          done)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::notice::Belum ada skrip shell (mulai F0-2), dilewati"
+            exit 0
+          fi
+          shellcheck --version
+          printf 'Diperiksa: %s\n' "${files[@]}"
+          shellcheck -x "${files[@]}"
+
+  migrasi:
+    name: Migrasi Postgres (dijalankan dua kali)
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16.16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084
+        env:
+          # Database sementara di runner CI, tanpa data dan tanpa password.
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Jalankan migrasi dua kali
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(db/migrations/*.sql)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::notice::Belum ada migrasi (mulai F0-5), dilewati"
+            exit 0
+          fi
+          if [ ! -f infra/scripts/migrate.sh ]; then
+            echo "::error::Ada migrasi tetapi infra/scripts/migrate.sh tidak ada"
+            exit 1
+          fi
+
+          # Peran dibuat seperti di produksi: migrasi berjalan sebagai integ_owner
+          # (bukan superuser). Koneksi memakai variabel standar PG*.
+          export PGHOST=localhost PGPORT=5432
+          psql -v ON_ERROR_STOP=1 -U postgres -d postgres \
+            -c "create role integ_owner login;" \
+            -c "create role integ_app login;" \
+            -c "create database integration owner integ_owner;"
+          export PGUSER=integ_owner PGDATABASE=integration
+
+          bash infra/scripts/migrate.sh
+          bash infra/scripts/migrate.sh
+
+          applied="$(psql -v ON_ERROR_STOP=1 -Atc 'select count(*) from schema_migrations')"
+          if [ "$applied" -ne "${#files[@]}" ]; then
+            echo "::error::schema_migrations berisi ${applied} baris, seharusnya ${#files[@]}"
+            exit 1
+          fi
+
+  json:
+    name: Validasi JSON workflows dan samples
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validasi JSON
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(git ls-files 'workflows/*.json' 'samples/*.json')
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::notice::Belum ada JSON di workflows/ atau samples/ (mulai F0-6), dilewati"
+            exit 0
+          fi
+          status=0
+          for f in "${files[@]}"; do
+            python3 -I -c 'import json, sys; json.load(open(sys.argv[1], encoding="utf-8"))' "$f" \
+              || { echo "::error file=${f}::JSON tidak valid"; status=1; }
+          done
+          echo "${#files[@]} berkas diperiksa"
+          exit "$status"
+
+  tanda-tangan:
+    name: Tes vektor tanda tangan
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: node --test
+        run: |
+          set -euo pipefail
+          if [ ! -f tests/fms1.js ]; then
+            echo "::notice::tests/fms1.js belum ada (mulai F0-6), dilewati"
+            exit 0
+          fi
+          mapfile -t files < <(git ls-files 'tests/*.test.mjs')
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::tests/fms1.js ada tetapi tidak ada tests/*.test.mjs"
+            exit 1
+          fi
+          node --version
+          node --test "${files[@]}"
