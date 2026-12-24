@@ -1,9 +1,76 @@
 # AUDIT F0-1: Repo, tata kelola, CI
 
 - PR: [fawwazchaidir-bit/n8n-TE#1](https://github.com/fawwazchaidir-bit/n8n-TE/pull/1)
-- Commit yang diaudit: `27890902c0c725490ae1a6d6ae7e46bc0d13b812`
 - Tanggal: 24 Des 2026
-- Acuan: "Instruksi Developer Fase 0 — Infrastruktur Integrasi n8n", termasuk revisi v1.1
+
+| Putaran | Commit | Acuan | Kesimpulan |
+| --- | --- | --- | --- |
+| 1 | `27890902c0c725490ae1a6d6ae7e46bc0d13b812` | Instruksi Fase 0, revisi v1.1 | Belum layak merge |
+| **2** | `86d2fb3114c290d91a7e835550a250bd1d6d7a0c` | Instruksi Fase 0, revisi v1.2 | **Layak merge dengan catatan minor** |
+
+# Putaran 2 (audit ulang)
+
+## Kesimpulan
+
+**Layak merge dengan catatan minor.** Semua Mayor ditutup dan tidak ada Blocker atau
+Mayor baru. Kesimpulan hanya berlaku untuk commit `86d2fb3`; commit baru di PR ini perlu
+diperiksa lagi.
+
+## Status temuan putaran 1
+
+| Kode | Status | Hasil verifikasi |
+| --- | --- | --- |
+| M-1 | Ditutup | Instruksi v1.2 sudah sejalan dengan keputusan repo public |
+| M-2 | Ditutup | API: ruleset aktif, wajib PR, keenam pemeriksaan CI wajib lulus, force push dan penghapusan diblokir, tanpa bypass |
+| M-3 | Ditutup | Isi D-01 sampai D-22 dan A-01 sampai A-08 cocok dengan instruksi (di A-04 hanya nama repo yang berbeda, sesuai permintaan v1.1); nama repo dan lima aturan repo public ada di `AGENTS.md` |
+| M-4 | Ditutup | CI memakai `postgres:17.12`; digest cocok dengan registry, dan 17.12 sama dengan tag `17` saat ini |
+| M-5 | Ditutup | [Run 51534483494](https://github.com/fawwazchaidir-bit/n8n-TE/actions/runs/51534483494) gagal hanya di langkah pindai, karena `uji-rahasia.txt`. Nilai tersamar di log, PR uji ditutup tanpa merge, branch terhapus |
+| M-6 | Ditutup | Semua contoh di laporan putaran 1 diabaikan, berkas sah tetap bisa masuk |
+| m-1 | Ditutup | `hex 6`, `hex 12`, `hex 32`, `base64 24`: masing-masing 60/60 tertangkap. Contoh sah seperti `${VAR:?}`, nilai kosong, dan `***` tidak salah tangkap |
+| m-2 | Terbuka | Allowlist per folder tetap tidak ketahuan uji diri. Auditor wajib memeriksa setiap perubahan `.gitleaks.toml` |
+| m-3 | Ditutup | Batas pemindai dicatat di `README.md`, `node_modules/` diabaikan Git |
+| m-4 | Ditutup | Tes tanpa `tests/fms1.js` sekarang gagal |
+| m-5 | Ditunda | Ditangani di F0-3 sesuai v1.2 |
+| m-6 | Ditutup | Workflow bernama `credentials` bisa masuk, ekspor kredensial tetap diabaikan |
+| m-7 | Ditutup | Daftar pertanyaan di PR sudah diperbarui |
+
+Perubahan `.gitleaks.toml` di putaran ini sudah diperiksa: dua aturan password baru dengan
+pengecualian sempit. Aturan lama dan allowlist lama tidak dilonggarkan.
+
+## Catatan minor yang tersisa (tidak menghalangi merge)
+
+- **m-2 dan m-5** seperti di atas.
+- **m-8. Celah kecil `.gitignore`.** `infra/dump.sql` dan `master-key.txt` masih bisa masuk Git.
+  Developer sudah mencatatnya di PR. Rapikan di F0-2 atau F0-3.
+- **m-9. Batas aturan password.** JSON satu baris, perintah SQL `PASSWORD '...'`, dan
+  `.pgpass` tidak tercakup aturan proyek. Periksa manual skrip init Postgres di F0-3.
+- **m-10. Status asumsi.** A-03 dan A-08 masih "Asumsi". Menurut PR, pemilik sudah
+  menyetujuinya. Wajib dicatat di PR F0-2.
+
+Pertanyaan ke perencana yang masih terbuka: versi `actions/setup-node` v7.2.0 dan Node
+24.24.0. Keduanya sejalan dengan D-22, jadi tidak menghalangi merge.
+
+## Pengujian putaran 2
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| Pemindai rahasia, 22 skenario di salinan lokal | Semua rahasia berformat resmi tertangkap. Yang lolos: `node_modules/`, `.pdf`, `.png` (m-3) dan heksa di JSON tanpa nama yang jelas |
+| Tes vektor, shellcheck, JSON | Berkas rusak gagal, berkas baik lulus |
+| Run CI [51539950894](https://github.com/fawwazchaidir-bit/n8n-TE/actions/runs/51539950894) pada commit yang diaudit | Keenam job `success`, lima di antaranya dilewati karena berkasnya belum ada |
+
+Tidak diverifikasi:
+
+- Migrasi di Postgres 17 tidak dijalankan ulang auditor; mengandalkan bukti developer.
+  Langkah skripnya tidak berubah sejak lulus uji di Postgres 16 pada putaran 1.
+- Kecocokan commit `actions/checkout` dan `actions/setup-node` dengan tag versinya; repo itu
+  di luar akses sesi audit.
+- Klaim "25/25 skenario" developer. Auditor memakai skenario sendiri.
+
+---
+
+# Putaran 1 (arsip)
+
+Bagian ini menggambarkan kondisi commit `2789090`. Statusnya digantikan oleh putaran 2.
 
 ## Kesimpulan
 
