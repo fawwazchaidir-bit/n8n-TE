@@ -46,6 +46,7 @@ jobs:
             [kunci]="N8N_ENCRYPTION_KEY=${hex}"
             [telegram]="https://api.telegram.org/bot${digits}:AA${hex:0:33}/sendMessage"
             [api]="ints_${hex}"
+            [sandi]="POSTGRES_PASSWORD=${hex:0:6}"
           )
           for nama in "${!canary[@]}"; do
             dir="$(mktemp -d)"

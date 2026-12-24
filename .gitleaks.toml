@@ -31,6 +31,27 @@ regex = '''(?i)(?:kunci|rahasia|sandi|password|secret|master|encryption)[^\n]{0,
 secretGroup = 1
 keywords = ["kunci", "rahasia", "sandi", "password", "secret", "master", "encryption"]
 
+# Variabel berakhiran _PASSWORD (dan PGPASSWORD) yang berisi nilai literal. Aturan
+# bawaan sering melewatkan password pendek atau berupa kata biasa. Referensi
+# seperti ${VAR} atau $(perintah), nilai kosong, dan *** tidak dianggap temuan.
+[[rules]]
+id = "te-password-env"
+description = "Variabel password diisi langsung (bentuk NAMA=nilai)"
+regex = '''(?i)\b[A-Z0-9_]*(?:_|PG)PASSWORD[ \t]*=[ \t]*["']?([^\s"'$<>{}()\[\]*#`,;|&%.=\\][^\s"']*)'''
+secretGroup = 1
+keywords = ["password"]
+
+[[rules.allowlists]]
+regexTarget = "secret"
+regexes = ['''^(?:process\.env|os\.environ)''']
+
+[[rules]]
+id = "te-password-yaml"
+description = "Variabel password diisi langsung (bentuk YAML atau JSON NAMA: nilai)"
+regex = '''(?im)^[ \t]*(?:-[ \t]+)?["']?[A-Z0-9_]*(?:_|PG)PASSWORD["']?[ \t]*:[ \t]+["']?([^\s"'$<>{}()\[\]*#`,;|&%.=\\][^\s"']*)'''
+secretGroup = 1
+keywords = ["password"]
+
 # Vektor uji tanda tangan dari instruksi Fase 0 (nilai publik, dipakai F0-6).
 [[allowlists]]
 description = "Vektor uji FMS1"
