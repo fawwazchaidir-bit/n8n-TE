@@ -20,6 +20,13 @@ Urutannya mengikuti siklus paket di instruksi:
 Deskripsi PR menulis langkah pemilik "sesudah audit dan merge". Urutan di atas yang dipakai.
 Kesimpulan hanya berlaku untuk commit di atas.
 
+### Bukti server asli
+
+Pemilik menjalankan `naik edge` di VPS pada 26 Des 2026 dengan commit `91e2f4c`.
+Keluarannya diperiksa auditor: semua pemeriksaan lolos, dan n8n tidak ikut dimulai ulang.
+Kunjungan uji dari browser tercatat dengan IP publik, bukan alamat internal Docker.
+Keluaran itu masih perlu ditempel di PR F0-4 sebelum merge, tanpa baris log.
+
 ## Fokus audit
 
 | Fokus | Hasil |
@@ -119,14 +126,14 @@ Keputusan tetap di perencana.
 | Tidak ada rahasia di diff, riwayat, dan bukti | Ya |
 | Semua versi dikunci | Ya, tidak berubah |
 | Skrip idempoten dan gagal dengan jelas | Ya |
-| Bukti membuktikan klaim | Ya untuk sandbox. Bukti server asli belum ada |
+| Bukti membuktikan klaim | Ya, di sandbox dan di server asli |
 | Cara mematikan dan membatalkan ada di runbook | Ya, pembatalan diuji |
 | Alert dan log tanpa data pribadi | Log memuat IP dan User-Agent, tanpa header lain, query, atau badan |
 | Fokus audit khusus paket | Diperiksa semua |
 
 ## Tidak diverifikasi
 
-- VPS asli: IP pengirim dari internet, dan `periksa` di sana.
+- Blokir oleh 401 sungguhan di VPS asli. Baru bisa diuji sesudah router F0-6 ada.
 - Angka lama penghapusan data eksekusi (sekitar 15 menit), klaim unggahan terputus, dan
   klaim kehabisan memori. Dibaca, tidak diulang.
 - Editor lewat SSH tunnel di versi ini. Konfigurasi n8n dan tunnel tidak berubah sejak F0-3.
