@@ -114,9 +114,8 @@ services:
     depends_on:
       n8n:
         condition: service_healthy
-    env_file:
-      # D-07: hanya INTEGRATION_MASTER_KEY yang diteruskan ke container runner.
-      - ${SECRETS_DIR:-/etc/integrasi}/${INSTANCE:?}/master.env
+    # D-24: runner tidak memegang kunci induk. Nilai $env di Code node dikirim dari proses
+    # n8n utama, jadi Code node tetap bisa membacanya.
     environment:
       N8N_RUNNERS_TASK_BROKER_URI: http://n8n:5679
       N8N_RUNNERS_AUTH_TOKEN_FILE: /run/secrets/runners_auth_token

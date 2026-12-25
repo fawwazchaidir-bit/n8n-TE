@@ -394,12 +394,13 @@ Untuk developer, setiap kenaikan versi n8n:
 
 - `N8N_IMAGE` dan `RUNNERS_IMAGE` naik bersamaan ke versi yang sama, staging lebih dulu.
 - Bandingkan `infra/runners/n8n-task-runners.json` dengan `/etc/n8n-task-runners.json`
-  di image runners yang baru. Beda yang disengaja hanya: `TZ` dan
-  `INTEGRATION_MASTER_KEY` di `allowed-env`, tanpa `NODE_FUNCTION_ALLOW_EXTERNAL`, dan
-  tanpa runner Python.
+  di image runners yang baru. Beda yang disengaja hanya: `TZ` di `allowed-env`, tanpa
+  `NODE_FUNCTION_ALLOW_EXTERNAL`, dan tanpa runner Python.
 - Uji ulang `N8N_RUNNERS_AUTH_TOKEN_FILE` di container runners. Di 3.7.6 berjalan,
   tetapi dokumentasi n8n menyatakan tidak didukung.
-- Uji ulang apa yang terbaca lewat `$env` di Code node dan di ekspresi.
+- Uji ulang apa yang terbaca lewat `$env` di Code node dan di ekspresi. Runner tidak
+  memegang `INTEGRATION_MASTER_KEY` (D-24): Code node bergantung pada proses n8n utama yang
+  mengirim nilainya.
 - Pastikan node **Read/Write Files from Disk** masih ditolak membaca `/run/secrets/`, dan
   bandingkan `NODES_EXCLUDE` serta `N8N_RESTRICT_FILE_ACCESS_TO` dengan bawaan versi baru.
 

@@ -420,6 +420,20 @@ kunci_induk_cocok() {
   [[ $lingkungan == *"\"$(<"$SECRETS_DIR/$1/master.env")\""* ]]
 }
 
+# D-24: nama maupun nilai kunci induk tidak ada di environment runner dan postgres.
+kunci_induk_hanya_di_n8n() {
+  local layanan id lingkungan nilai_kunci
+  nilai_kunci=$(<"$SECRETS_DIR/$1/master.env")
+  nilai_kunci=${nilai_kunci#INTEGRATION_MASTER_KEY=}
+  [[ -n $nilai_kunci ]] || return 1
+  for layanan in runners postgres; do
+    id=$(id_container "$1" "$layanan")
+    [[ -n $id ]] || return 1
+    lingkungan=$(docker inspect -f '{{json .Config.Env}}' "$id") || return 1
+    [[ $lingkungan != *INTEGRATION_MASTER_KEY* && $lingkungan != *"$nilai_kunci"* ]] || return 1
+  done
+}
+
 sql_admin() {
   stack "$1" exec -T postgres psql -X -U postgres -d integration -v ON_ERROR_STOP=1 -Atqc "$2" 2>&1
 }
@@ -697,6 +711,8 @@ perintah_periksa() {
       env_bersih "$instance"
     cek "$instance: kunci enkripsi cocok dengan data n8n" kunci_enkripsi_cocok "$instance"
     cek "$instance: n8n memakai kunci induk dari master.env" kunci_induk_cocok "$instance"
+    cek "$instance: kunci induk hanya ada di container n8n (D-24)" \
+      kunci_induk_hanya_di_n8n "$instance"
   done
   cek "semua rahasia prod berbeda dari staging" test -z "$(rahasia_sama)"
 

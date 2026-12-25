@@ -247,9 +247,9 @@ salinan volume ikut membawa kunci. Perlu diperhatikan di F0-8.
 ### Temuan soal D-07
 
 Dengan runner mode external, `$env` di Code node membaca environment **proses n8n utama**,
-bukan environment container runner (diuji di 3.7.6). `INTEGRATION_MASTER_KEY` tetap
-diteruskan ke runner sesuai D-07, tetapi nilai yang dipakai Code node berasal dari
-container n8n. Pilihan untuk perencana diajukan di PR F0-3.
+bukan environment container runner (diuji di 3.7.6). Nilai yang dipakai Code node berasal
+dari container n8n. Karena itu D-24 mencabut kunci induk dari container runner (F0-5), dan
+Code node tetap bisa membacanya (diuji lagi di F0-5).
 
 ### Perbedaan nama variabel terhadap instruksi
 
