@@ -1,4 +1,4 @@
-# Runbook 02: Menjalankan stack n8n (paket F0-3 dan F0-4)
+# Runbook 02: Menjalankan stack n8n (paket F0-3 sampai F0-5)
 
 Untuk pemilik atau admin. Hasil akhirnya: dua instance n8n (produksi dan staging)
 berjalan di belakang Caddy, editor hanya bisa dibuka lewat SSH tunnel, dan akun owner
@@ -93,7 +93,7 @@ Caddy mengambil sertifikat. Urutannya staging, produksi, lalu Caddy. Di akhir, s
 memeriksa sendiri dan harus menulis `HASIL: semua pemeriksaan lolos`.
 
 Kalau ada yang `GAGAL`, lihat [Kalau bermasalah](#kalau-bermasalah). Perintah `naik`
-aman diulang.
+aman diulang. `naik` juga menjalankan migrasi database (lihat "Integration DB").
 
 ## 5. Buka editor lewat SSH tunnel
 
@@ -263,6 +263,78 @@ Yang perlu diketahui:
 - Hitungan 401 yang belum mencapai 20 hilang kalau fail2ban di-restart.
 - Jendela 10 menit fail2ban adalah perkiraan dari laju, jadi pengirim yang sedikit di
   bawah 20 per 10 menit masih bisa terblokir.
+
+## Integration DB (paket F0-5)
+
+Setiap instance punya database `integration` sendiri. `deploy.sh naik` menjalankan
+`migrate.sh` untuk berkas di `db/migrations/` yang belum tercatat, lalu memasang batas sesi
+`integ_app` (D-31: query 60 detik, transaksi menganggur 60 detik, berkas sementara 1 GB).
+
+| Peran database | Dipakai untuk | Hak |
+| --- | --- | --- |
+| `integ_owner` | Migrasi saja | Pemilik tabel |
+| `integ_app` | Kredensial di workflow (mulai F0-6) | Baca, tambah, ubah. Hapus hanya di `api_nonces`, `shadow_log`, `processed_events`. `schema_migrations` hanya dibaca. Tidak bisa mengubah skema |
+
+### Menerapkan di server yang sudah jalan (F0-5)
+
+Tiga perintah. `<COMMIT-YANG-DIAUDIT>` adalah commit yang dinyatakan layak di
+`docs/audit/AUDIT-F0-5.md`.
+
+```bash
+sudo git -C /opt/n8n-TE fetch origin && sudo git -C /opt/n8n-TE checkout --detach <COMMIT-YANG-DIAUDIT>
+```
+
+```bash
+sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik
+```
+
+```bash
+sudo bash /opt/n8n-TE/infra/scripts/deploy.sh periksa
+```
+
+- n8n dan task runner kedua instance dibuat ulang, jadi webhook terputus sekitar satu
+  sampai dua menit. Postgres tidak dimulai ulang. Tidak ada data atau volume yang dihapus.
+- Urutannya staging, lalu produksi. Kalau staging gagal, skrip berhenti dan produksi tidak
+  disentuh.
+- Salin **hanya keluaran perintah ketiga** ke bagian Bukti di PR F0-5. Isinya tidak memuat
+  rahasia, dan alamat IP sudah disamarkan.
+
+### Kalau migrasi gagal
+
+Satu berkas migrasi adalah satu transaksi: kalau gagal, tidak ada bagian dari berkas itu
+yang tersimpan, dan berkas sesudahnya tidak dijalankan. Jangan memperbaiki database dengan
+tangan. Salin pesan `GAGAL` dan baris `ERROR` ke PR, lalu tunggu perbaikan.
+
+Menjalankan migrasi saja, tanpa menyentuh container (aman diulang):
+
+```bash
+sudo bash /opt/n8n-TE/infra/scripts/migrate.sh staging
+```
+
+Aturan menulis migrasi (developer): berkas baru `NNNN_nama.sql`, tanpa `BEGIN` atau
+`COMMIT`, dan tabel baru ditambahkan ke `infra/postgres/hak-integ-app.sql`. Berkas yang
+sudah pernah dijalankan tidak diubah.
+
+### Mematikan atau membatalkan F0-5
+
+Kembali ke commit yang dipakai sebelumnya (tercatat di baris pertama keluaran `periksa`
+F0-4), lalu jalankan `naik`:
+
+```bash
+sudo git -C /opt/n8n-TE checkout --detach <COMMIT-SEBELUMNYA>
+```
+
+```bash
+sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik
+```
+
+Tabel dan isinya sengaja dibiarkan: tidak ada yang memakainya sebelum F0-6, dan menghapusnya
+berarti kehilangan data tanpa backup. Batas sesi `integ_app` juga tetap terpasang. Kalau
+batas itu yang bermasalah, cabut per instance (ganti `prod` dengan `staging` bila perlu):
+
+```bash
+sudo docker compose --env-file /opt/n8n-TE/infra/instance/prod.conf -f /opt/n8n-TE/infra/docker-compose.yml exec -T postgres psql -U postgres -c 'ALTER ROLE integ_app RESET ALL'
+```
 
 ## Operasional sehari-hari
 

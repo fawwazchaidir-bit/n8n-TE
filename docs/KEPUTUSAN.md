@@ -1,6 +1,6 @@
 # Log Keputusan
 
-Sumber: "Instruksi Developer Fase 0 — Infrastruktur Integrasi n8n" (24 Des 2026), termasuk revisi v1.1, v1.2, dan v1.3.
+Sumber: "Instruksi Developer Fase 0 — Infrastruktur Integrasi n8n" (24 Des 2026), termasuk revisi v1.1 sampai v1.4.
 Hanya sesi perencana dan pemilik yang mengubah keputusan.
 
 ## Keputusan dan asumsi
@@ -151,6 +151,22 @@ Jawaban perencana (25 Des 2026) atas sembilan pertanyaan developer di PR F0-3.
 | D-30 | No. 8: AppArmor untuk runner | Tidak di Fase 0. Ditinjau ulang di pengerasan sebelum go-live fase B |
 | D-31 | No. 9: hak bawaan lain milik `integ_app` | Risiko diterima di Fase 0, dengan batas di role `integ_app`: `temp_file_limit = '1GB'`, `statement_timeout = '60s'`, `idle_in_transaction_session_timeout = '60s'`. Diterapkan lewat migrasi atau skrip init dan diuji |
 | D-32 | 2FA owner ditunda sampai UAT (keputusan pemilik 25 Des 2026) | UAT Fase 0 adalah sesi uji akhir pemilik setelah F0-9 selesai, sebelum gate Fase 0 ditandatangani. 2FA wajib aktif paling lambat saat salah satu dari ini terjadi lebih dulu: kredensial asli pertama dimasukkan ke n8n, atau UAT Fase 0. Gate Fase 0 tetap mensyaratkan owner ber-2FA. Runbook 02 disesuaikan |
+
+## Keputusan revisi v1.4 (D-33 sampai D-41)
+
+Jawaban perencana (26 Des 2026) atas sembilan pertanyaan developer di PR F0-4.
+
+| Kode | Pertanyaan | Keputusan |
+| --- | --- | --- |
+| D-33 | No. 1: arti “1 MB” | 1 MB = 1.000.000 byte |
+| D-34 | No. 2: umur log akses bisa melewati 90 hari | Rotasi berbasis ukuran (10 MB × 5 per host, hapus setelah 90 hari) diterima untuk Fase 0. **Sebelum go-live fase B**, log yang memuat IP wajib punya batas umur tegas 90 hari, termasuk file yang sedang aktif. Cara teknisnya diajukan developer di paket pengerasan fase B |
+| D-35 | No. 3: header keamanan | Disetujui: HSTS satu tahun tanpa `includeSubDomains` dan tanpa `preload`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`. Konsekuensinya, kedua host wajib selalu HTTPS selama setahun |
+| D-36 | No. 4: aturan 411, 415, dan HTTP/1.1 saja | Disetujui. Semua pengirim yang direncanakan memakai JSON tanpa kompresi. Kalau kelak ada pengirim yang butuh tipe konten lain atau kompresi, diajukan lewat PR |
+| D-37 | No. 5: server sendiri dikecualikan dari blokir? | **Tidak dikecualikan.** Blokir satu jam membuat rahasia yang salah cepat ketahuan. Runbook mencantumkan cara membuka blokir manual. F0-7 menambahkan alert Telegram setiap kali fail2ban memblokir IP |
+| D-38 | No. 6: jadwal D-24, D-26, D-29, D-31 | **D-31 di F0-5**, sebagai langkah terpisah yang dijalankan dengan role admin database (skrip init tidak berjalan ulang di database yang sudah ada), lalu diverifikasi oleh `deploy.sh periksa`. **D-24 dan D-26 juga di PR F0-5**, sebagai commit terpisah, supaya selesai sebelum F0-6 dimulai. **D-29 bersama F0-7** |
+| D-39 | No. 7: unggahan terputus | Opsi (a): diterima apa adanya, karena router F0-6 memverifikasi tanda tangan atas badan mentah. F0-6 wajib menyertakan uji badan separuh yang terbukti ditolak 401 |
+| D-40 | No. 8: batas koneksi atau memori Caddy | Ditunda, dibahas bersama rate limit (D-14) sebelum go-live fase B |
+| D-41 | No. 9: angka teknis lain (prioritas nftables -150, tunggu jail 30 × 1 detik, tunggu log dan aturan blokir 10 × 1 detik) | Disetujui |
 
 ## Keputusan pemilik di luar tabel
 
@@ -370,11 +386,8 @@ Ditemukan saat tinjauan F0-4, diajukan ke perencana di PR. Angka diukur di sandb
 
 ### Keputusan v1.3 yang belum diterapkan
 
-D-24 (kunci induk di runner), D-26 (mematikan community packages, API publik, notifikasi,
-dan template), D-29 (versi Docker dikunci dan `daemon.json`), dan D-31 (batas role
-`integ_app`) belum punya paket. Tidak dikerjakan di F0-4; paketnya ditanyakan ke
-perencana. D-28 (`/healthz/readiness` publik) diterapkan di F0-4 karena aturannya ada di
-Caddy.
+D-24, D-26, dan D-31 dijadwalkan ke F0-5 dan D-29 ke F0-7 (D-38). D-28
+(`/healthz/readiness` publik) sudah diterapkan di F0-4 karena aturannya ada di Caddy.
 
 ### Angka dan pilihan F0-4 yang belum ditetapkan instruksi
 
@@ -393,3 +406,41 @@ Usulan developer, diajukan ke perencana di PR.
 | Prioritas aturan blokir nftables | prerouting, -150 (sebelum DNAT Docker) | jail `integrasi-web` |
 | Tunggu jail fail2ban aktif | 30 kali, jeda 1 detik | `deploy.sh` |
 | Tunggu baris log akses dan aturan blokir | 10 kali, jeda 1 detik | `deploy.sh` |
+
+Butir-butir di tabel ini kemudian disetujui lewat D-33 sampai D-36 dan D-41.
+
+## Catatan developer F0-5
+
+Bukan keputusan. Isinya pilihan implementasi dan temuan yang perlu dilihat perencana.
+
+### Integration DB
+
+- `integ_app` hanya boleh **membaca** `schema_migrations`. Instruksi menyebut `SELECT`,
+  `INSERT`, `UPDATE` di semua tabel; kalau workflow bisa menulis catatan migrasi, migrasi
+  berikutnya bisa dibuat terlewat. Diajukan ke perencana di PR.
+- `DELETE` hanya di `api_nonces`, `shadow_log`, dan `processed_events`, sesuai instruksi.
+  D-11 menyimpan metadata `event_inbox` 12 bulan, tetapi `integ_app` tidak bisa menghapus
+  barisnya. Housekeeping F0-6 baru bisa mengosongkan `payload`. Diajukan di PR.
+- `mode.<kode>` di `config` diisi untuk router dan workflow sistem (`00-*`), semuanya `off`
+  kecuali `mode.00-router-test` di staging. Pustaka (`lib-*`) dan templat (`99-*`) tidak
+  diberi mode. Diajukan di PR.
+- Nama kunci retensi: `retention.api_nonces_minutes`, `retention.shadow_log_days`,
+  `retention.processed_events_done_months`, `retention.event_inbox_payload_days`,
+  `retention.event_inbox_metadata_months`. Retry: `retry.schedule_minutes`,
+  `retry.max_attempts`. Nilainya dari instruksi dan D-11.
+
+### Batas role `integ_app` (D-31): apa yang benar-benar ditahan
+
+Diuji di PostgreSQL 17.12.
+
+| Batas | Bisakah `integ_app` melepasnya sendiri? |
+| --- | --- |
+| `temp_file_limit = 1GB` | Tidak. Hanya superuser yang bisa. Berlaku per proses, jadi satu query paralel bisa memakai beberapa kali 1 GB |
+| `statement_timeout = 60s` | Ya: `SET`, atau `ALTER ROLE integ_app ... SET` atas dirinya sendiri |
+| `idle_in_transaction_session_timeout = 60s` | Ya, dengan cara yang sama |
+
+PostgreSQL tidak menyediakan cara mengunci dua batas waktu itu. Keduanya melindungi dari
+query yang macet karena salah tulis, bukan dari orang yang sengaja melepasnya. `deploy.sh
+naik` memasang ulang ketiganya, termasuk membuang setelan khusus database yang ditambahkan
+`integ_app`. Batas baru berlaku untuk koneksi yang dibuka sesudahnya.
+
