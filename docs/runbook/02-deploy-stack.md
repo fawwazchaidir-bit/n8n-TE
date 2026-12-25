@@ -1,15 +1,16 @@
-# Runbook 02: Menjalankan stack n8n (paket F0-3)
+# Runbook 02: Menjalankan stack n8n (paket F0-3 dan F0-4)
 
 Untuk pemilik atau admin. Hasil akhirnya: dua instance n8n (produksi dan staging)
 berjalan di belakang Caddy, editor hanya bisa dibuka lewat SSH tunnel, dan akun owner
-keduanya sudah dibuat. 2FA (MFA) untuk akun owner wajib paling lambat saat UAT
-(keputusan pemilik 25 Des 2026, `docs/KEPUTUSAN.md`).
+keduanya sudah dibuat. 2FA (MFA) untuk akun owner wajib aktif sebelum kredensial asli
+pertama dimasukkan ke n8n, atau paling lambat saat UAT Fase 0, mana yang lebih dulu
+(D-32 di `docs/KEPUTUSAN.md`).
 
 ## Susunan
 
 | Project | Isi | Yang bisa dijangkau dari luar |
 | --- | --- | --- |
-| `edge` | Caddy | Port 80 dan 443: hanya `/webhook/*` dan `/healthz`, sisanya 403 |
+| `edge` | Caddy | Port 80 dan 443: hanya `/webhook/*`, `/healthz`, dan `/healthz/readiness`, sisanya 403 (lihat "Kontrol akses") |
 | `prod` | n8n, task runner, Postgres | Tidak ada. Editor di `127.0.0.1:5678` server |
 | `staging` | n8n, task runner, Postgres | Tidak ada. Editor di `127.0.0.1:5679` server |
 
@@ -25,7 +26,7 @@ yang masuk repo.
 - [ ] Password manager kantor siap menyimpan, terpisah untuk produksi dan staging:
       kunci enkripsi n8n, kunci induk integrasi, empat password Postgres, token runner,
       serta password dan kode pemulihan akun owner.
-- [ ] Aplikasi authenticator di HP (untuk 2FA; boleh menyusul, wajib saat UAT).
+- [ ] Aplikasi authenticator di HP (untuk 2FA; boleh menyusul, batasnya di D-32).
 - [ ] Browser Chrome, Edge, atau Firefox. Safari tidak bisa dipakai untuk editor lewat
       tunnel.
 
@@ -54,7 +55,8 @@ sudo git -C /opt/n8n-TE status --short
 ```
 
 Perintah terakhir tidak boleh menampilkan apa pun. `<COMMIT-YANG-DIAUDIT>` adalah commit
-yang dinyatakan layak di `docs/audit/AUDIT-F0-3.md`.
+yang dinyatakan layak di laporan audit paket terbaru di `docs/audit/` (untuk F0-4:
+`AUDIT-F0-4.md`).
 
 ## 2. Buat rahasia
 
@@ -119,8 +121,9 @@ Lakukan di kedua instance, dengan password yang berbeda.
 1. Buka alamatnya, isi email, nama, dan password di halaman pembuatan owner. Simpan
    password di password manager.
 
-Langkah 2 sampai 6 mengaktifkan 2FA. Boleh ditunda, tetapi wajib selesai saat UAT.
-Disarankan lebih awal bila kredensial asli sudah akan dimasukkan ke n8n.
+Langkah 2 sampai 6 mengaktifkan 2FA. Boleh ditunda, tetapi wajib selesai sebelum
+kredensial asli pertama dimasukkan ke n8n, atau paling lambat saat UAT Fase 0, mana yang
+lebih dulu (D-32).
 
 2. Buka `/settings/personal` (misalnya `http://localhost:5678/settings/personal`).
 3. Di bagian **Security**, pada **Two-factor authentication (2FA)**, klik **Enable 2FA**.
@@ -142,6 +145,124 @@ sudo bash /opt/n8n-TE/infra/scripts/deploy.sh periksa
 
 Keluaran `periksa` sudah menyamarkan alamat IP. Jangan menempel tangkapan layar yang
 menampilkan nama, email, atau isi workflow.
+
+## Kontrol akses (paket F0-4)
+
+| Aturan di Caddy | Isi |
+| --- | --- |
+| Terbuka ke publik | `/webhook/*`, `/healthz`, `/healthz/readiness`. Sisanya 403, nama host lain diputus |
+| Batas badan | 1 MB (1.000.000 byte), jawaban 413. Tanpa `Content-Length` (chunked), hanya JSON, teks, XML, atau `x-www-form-urlencoded`; selain itu 411. Badan terkompresi (`Content-Encoding`) ditolak 415 |
+| Header | HSTS, `nosniff`, `X-Frame-Options`, `Referrer-Policy` |
+| Log akses | `/var/log/integrasi/caddy/n8n.log` dan `n8n-staging.log`, JSON, tanpa isi badan dan tanpa header permintaan selain User-Agent |
+| Blokir | fail2ban jail `integrasi-web`: 20 jawaban 401 dalam 10 menit, IP diblokir 1 jam dari port 80 dan 443. SSH tidak ikut |
+
+### Menerapkan di server yang sudah jalan
+
+`<COMMIT-YANG-DIAUDIT>` di sini adalah commit yang dinyatakan layak di
+`docs/audit/AUDIT-F0-4.md`. Catat dulu commit yang sedang dipakai, untuk kalau perlu
+dibatalkan (`<COMMIT-SEBELUMNYA>`):
+
+```bash
+sudo git -C /opt/n8n-TE rev-parse --short HEAD
+```
+
+Lalu jalankan dua perintah ini berurutan tanpa jeda. `Caddyfile` baru butuh folder log
+yang dipasang oleh perintah kedua; kalau Caddy dimulai ulang di antaranya, ia gagal start.
+
+```bash
+sudo git -C /opt/n8n-TE fetch origin && sudo git -C /opt/n8n-TE checkout --detach <COMMIT-YANG-DIAUDIT>
+```
+
+```bash
+sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik edge
+```
+
+Instance n8n dan volume datanya tidak disentuh. Webhook terputus beberapa detik selama
+Caddy dibuat ulang. Perintah kedua juga memasang jail fail2ban dan me-restart fail2ban
+(blokir yang masih berlaku dipasang lagi). `periksa` di akhirnya memblokir sebentar
+`192.0.2.1`, alamat khusus dokumentasi, lalu membukanya lagi.
+
+### Memastikan dari luar server
+
+Dari komputer admin (PowerShell; di macOS atau Linux ganti `curl.exe` dengan `curl` dan
+`NUL` dengan `/dev/null`). Hasil yang benar berturut-turut `403`, `200`, dan `404` (404
+berarti permintaan sampai ke n8n; router baru dibuat di F0-6):
+
+```bash
+curl.exe -s -o NUL -w "%{http_code}" https://n8n.trilogikaedutama.id/rest/login
+```
+
+```bash
+curl.exe -s -o NUL -w "%{http_code}" https://n8n.trilogikaedutama.id/healthz
+```
+
+```bash
+curl.exe -s -o NUL -w "%{http_code}" https://n8n.trilogikaedutama.id/webhook/in/uji
+```
+
+Lalu di server, lihat baris log permintaan uji tadi. `remote_ip` harus sama dengan IPv4
+publik komputer admin (cari "what is my IP" di browser komputer itu), bukan alamat `172.x`
+(kalau `172.x`, blokir fail2ban tidak akan bekerja):
+
+```bash
+sudo grep '/webhook/in/uji' /var/log/integrasi/caddy/n8n.log | tail -n 1
+```
+
+Jangan menempel baris log ke PR, issue, atau chat: berisi alamat IP.
+
+Terakhir, salin seluruh keluaran `periksa` (alamat IP sudah disamarkan) ke bagian Bukti di
+PR F0-4.
+
+### Melihat log akses
+
+Log dirotasi Caddy: 10 MB per berkas dan 5 cadangan terkompresi per host. Cadangan dibuang
+sesudah 90 hari; berkas yang sedang ditulis baru dirotasi saat 10 MB, jadi barisnya bisa
+lebih tua. Jawaban 401 terakhir:
+
+```bash
+sudo grep '"status":401' /var/log/integrasi/caddy/n8n.log | tail -n 20
+```
+
+Galat dari Caddy ke n8n (misalnya 502) ada di field `galat` pada log ini, bukan di
+`docker logs`:
+
+```bash
+sudo grep '"galat"' /var/log/integrasi/caddy/n8n.log | tail -n 5
+```
+
+### Melihat dan membuka blokir
+
+Siapa yang sedang diblokir dan sejak kapan:
+
+```bash
+sudo fail2ban-client status integrasi-web
+```
+
+```bash
+sudo fail2ban-client get integrasi-web banip --with-time
+```
+
+Membuka satu alamat. Ganti `<IP>`:
+
+```bash
+sudo fail2ban-client set integrasi-web unbanip <IP>
+```
+
+Riwayat blokir:
+
+```bash
+sudo grep -E '\[integrasi-web\] (Ban|Unban|Restore)' /var/log/fail2ban.log
+```
+
+Yang perlu diketahui:
+
+- IP yang diblokir juga tidak bisa membuka `/healthz`. Editor lewat SSH tunnel tidak
+  terpengaruh.
+- Sistem pengirim yang rahasianya salah akan terblokir sesudah 20 kali coba. Buka
+  blokirnya sesudah rahasianya diperbaiki.
+- Hitungan 401 yang belum mencapai 20 hilang kalau fail2ban di-restart.
+- Jendela 10 menit fail2ban adalah perkiraan dari laju, jadi pengirim yang sedikit di
+  bawah 20 per 10 menit masih bisa terblokir.
 
 ## Operasional sehari-hari
 
@@ -230,9 +351,9 @@ sudo bash /opt/n8n-TE/infra/scripts/deploy.sh periksa
 ### Menguji webhook dari editor
 
 Tombol uji di node Webhook menampilkan alamat publik `/webhook-test/...`, yang ditolak
-Caddy. Selama F0-3, ganti bagian `https://n8n...` dengan `http://localhost:5678` (atau
-`http://127.0.0.1:5679`) lalu panggil dari komputer yang tunnel-nya terbuka. F0-4 membuka
-`/webhook-test/*` di staging untuk IP tertentu.
+Caddy di kedua host dan tidak pernah dibuka lewat Caddy (D-23). Ganti bagian
+`https://n8n...` dengan `http://localhost:5678` (produksi) atau `http://127.0.0.1:5679`
+(staging), lalu panggil dari komputer yang tunnel-nya terbuka.
 
 ## Mematikan dan membatalkan
 
@@ -267,6 +388,38 @@ sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik
 
 Pengecualian: versi n8n tidak boleh diturunkan tanpa backup database. Semua perintah di
 atas tidak menghapus data. Jangan pernah menambahkan `-v`.
+
+### Mematikan atau membatalkan kontrol akses (F0-4)
+
+Mematikan blokir fail2ban saja, sampai fail2ban di-restart, server di-reboot, atau
+`harden.sh` atau `deploy.sh naik` dijalankan lagi. Jail SSH tetap jalan:
+
+```bash
+sudo fail2ban-client stop integrasi-web
+```
+
+Membatalkan seluruh F0-4: kembali ke commit yang dipakai sebelumnya (tercatat di baris
+pertama keluaran `periksa` yang lama), hapus jail-nya, lalu jalankan ulang Caddy. Skrip
+lama tidak mengenal jail ini, jadi penghapusannya harus manual:
+
+```bash
+sudo git -C /opt/n8n-TE checkout --detach <COMMIT-SEBELUMNYA>
+```
+
+```bash
+sudo rm -f /etc/fail2ban/jail.d/integrasi-web.local /etc/fail2ban/filter.d/integrasi-web.conf /etc/systemd/system/fail2ban.service.d/integrasi.conf
+```
+
+```bash
+sudo systemctl daemon-reload && sudo systemctl restart fail2ban
+```
+
+```bash
+sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik edge
+```
+
+Log akses tetap ada di `/var/log/integrasi/caddy/`. Berisi alamat IP, jadi hapus kalau
+tidak diperlukan lagi.
 
 ## Memulihkan rahasia
 
@@ -317,6 +470,8 @@ database tidak berubah hanya karena berkasnya diganti.
 | Tunnel: `bind: Address already in use` | Di komputer admin sudah ada yang memakai port 5678 atau 5679. Tutup dulu |
 | Login berulang kembali ke halaman masuk | Pakai alamat persis di langkah 5, dan bukan Safari |
 | HP authenticator hilang | Pakai kode pemulihan. Kalau tidak ada, lihat di bawah |
+| Caddy tidak sehat dengan pesan `opening log writer` | Folder atau berkas log hilang atau bukan milik root. Jalankan `sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik edge`; skrip memperbaikinya |
+| fail2ban gagal start (jail SSH ikut mati) | Penyebabnya ada di `sudo tail -n 50 /var/log/fail2ban.log` (`fail2ban-client -t` bisa tetap menjawab OK). Darurat: `sudo rm /etc/fail2ban/jail.d/integrasi-web.local`, lalu `sudo systemctl restart fail2ban` |
 
 Mematikan MFA satu akun (lalu aktifkan lagi segera). Ganti `<EMAIL-OWNER>`:
 

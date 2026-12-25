@@ -1,6 +1,6 @@
 # Log Keputusan
 
-Sumber: "Instruksi Developer Fase 0 — Infrastruktur Integrasi n8n" (24 Des 2026), termasuk revisi v1.1 dan v1.2.
+Sumber: "Instruksi Developer Fase 0 — Infrastruktur Integrasi n8n" (24 Des 2026), termasuk revisi v1.1, v1.2, dan v1.3.
 Hanya sesi perencana dan pemilik yang mengubah keputusan.
 
 ## Keputusan dan asumsi
@@ -135,6 +135,23 @@ Sisa sekitar 1,9 GB untuk sistem dan Gotenberg di fase B2, ditambah swap 4 GB.
 | D-21 | Angka CI disetujui: runner `ubuntu-24.04`, `actions/checkout` v7.0.1 dikunci ke commit, gitleaks 8.30.1 dengan checksum. Image Postgres CI **diganti ke `postgres:17.x` dengan digest** sesuai D-08 (menjawab M-4) |
 | D-22 | Versi Node di CI dikunci lewat `actions/setup-node` (dikunci ke commit), memakai versi mayor Node yang sama dengan image n8n yang dikunci di F0-3. Sampai F0-3, pakai Node 24 LTS |
 
+## Keputusan revisi v1.3 (D-23 sampai D-32)
+
+Jawaban perencana (25 Des 2026) atas sembilan pertanyaan developer di PR F0-3.
+
+| Kode | Pertanyaan | Keputusan |
+| --- | --- | --- |
+| D-23 | **No. 7: akses `/webhook-test/*`.** Teks F0-4 masih menyebut “dari IP yang diizinkan”, padahal D-04 menghapus allowlist IP | Tidak ada allowlist IP di mana pun. `/webhook-test/*` **ditutup (403) di kedua host** dan tidak pernah dibuka lewat Caddy. Uji URL test dilakukan dari komputer admin lewat SSH tunnel langsung ke port n8n (`http://localhost:5679/webhook-test/…` untuk staging). `tests/send-event.mjs` juga dijalankan lewat tunnel yang sama. Pengirim dari sistem lain di fase B selalu memakai `/webhook/*` di host staging dengan workflow aktif dan tanda tangan HMAC |
+| D-24 | No. 1: kunci induk di runner (D-07) | Kunci induk hanya ada di container yang terbukti membutuhkannya. Cabut dari runner, lalu ulangi uji Code node. Kalau Code node tidak lagi bisa membacanya, kembalikan ke runner dan cabut dari container utama. Hasil uji dicatat di PR |
+| D-25 | No. 2: angka healthcheck dan batas tunggu | Disetujui sesuai usulan developer |
+| D-26 | No. 3: community packages, API publik, notifikasi, dan template dimatikan | Disetujui. Impor workflow di F0-9 memakai CLI, sehingga API publik tidak dibutuhkan |
+| D-27 | No. 4: `/webhook-waiting/` tetap tertutup | Disetujui, sampai ada workflow yang membutuhkannya. Pembukaannya diajukan lewat PR |
+| D-28 | No. 5: `/healthz` tetap 200 saat database mati | Disetujui. Caddy membuka `/healthz/readiness` secara publik juga (hanya berisi status), dan pemantau eksternal di F0-7 memakai endpoint readiness ini |
+| D-29 | No. 6: versi Docker dan `daemon.json` | Disetujui: versi Docker dikunci dan dicatat, dan `daemon.json` mengikat port bawaan ke `127.0.0.1` sebagai lapis kedua |
+| D-30 | No. 8: AppArmor untuk runner | Tidak di Fase 0. Ditinjau ulang di pengerasan sebelum go-live fase B |
+| D-31 | No. 9: hak bawaan lain milik `integ_app` | Risiko diterima di Fase 0, dengan batas di role `integ_app`: `temp_file_limit = '1GB'`, `statement_timeout = '60s'`, `idle_in_transaction_session_timeout = '60s'`. Diterapkan lewat migrasi atau skrip init dan diuji |
+| D-32 | 2FA owner ditunda sampai UAT (keputusan pemilik 25 Des 2026) | UAT Fase 0 adalah sesi uji akhir pemilik setelah F0-9 selesai, sebelum gate Fase 0 ditandatangani. 2FA wajib aktif paling lambat saat salah satu dari ini terjadi lebih dulu: kredensial asli pertama dimasukkan ke n8n, atau UAT Fase 0. Gate Fase 0 tetap mensyaratkan owner ber-2FA. Runbook 02 disesuaikan |
+
 ## Keputusan pemilik di luar tabel
 
 - 24 Des 2026: repo `n8n-TE` tetap **public** untuk fase awal, dikonfirmasi lagi oleh
@@ -145,8 +162,8 @@ Sisa sekitar 1,9 GB untuk sistem dan Gotenberg di fase B2, ditambah swap 4 GB.
   diperbarui oleh perencana.
 - 25 Des 2026: 2FA (MFA) akun owner n8n baru **wajib saat UAT**, bukan di F0-3, sehingga
   bukti 2FA tidak menahan merge F0-3. Risiko selama ditunda dan saran auditor ada di
-  `docs/audit/AUDIT-F0-3.md`. Belum ditetapkan: kapan UAT berlangsung. Gate keluar Fase 0
-  di instruksi masih mensyaratkan akun owner ber-MFA.
+  `docs/audit/AUDIT-F0-3.md`. Waktu UAT dan batas wajib 2FA kemudian
+  ditetapkan di D-32 (revisi v1.3).
 
 ## Versi
 
@@ -252,7 +269,7 @@ Healthcheck memakai `/healthz/readiness`, karena `/healthz` tetap 200 saat datab
 dijalankan oleh `integ_owner`, atau bila tujuannya database baru tanpa `--create`. Jadi
 restore dijalankan sebagai superuser `postgres`, lalu diperiksa dengan `deploy.sh periksa`.
 
-### Angka yang dipakai F0-3 dan belum disetujui
+### Angka yang dipakai F0-3 (disetujui lewat D-25)
 
 | Butir | Nilai |
 | --- | --- |
@@ -265,3 +282,114 @@ restore dijalankan sebagai superuser `postgres`, lalu diperiksa dengan `deploy.s
 | `deploy.sh`: tunggu container yang masih "starting" | 36 kali, jeda 5 detik |
 | `deploy.sh`: batas satu permintaan HTTP dan baca sertifikat | 15 detik |
 | `harden.sh`: ulangi `apt-get update` saat apt terkunci | 60 kali, jeda 10 detik |
+
+## Catatan developer F0-4
+
+Bukan keputusan. Isinya hal yang diwajibkan F0-4 untuk dicatat, plus temuan yang perlu
+dilihat perencana.
+
+### Data eksekusi sukses tidak langsung terhapus (temuan audit m-2)
+
+`EXECUTIONS_DATA_SAVE_ON_SUCCESS=none` tidak berarti data tidak pernah ditulis. n8n 3.7.6
+tetap menulis eksekusi yang sukses ke database, termasuk isi badan permintaan, lalu
+menandainya terhapus. Barisnya baru dibuang pada putaran pembersihan berikutnya
+(`EXECUTIONS_DATA_PRUNE_HARD_DELETE_INTERVAL`, bawaan 15 menit).
+
+Diukur di 3.7.6 dengan pengaturan eksekusi yang sama seperti stack (25 Des 2026):
+
+| Dibuat | Hilang dari `execution_data` | Lama |
+| --- | --- | --- |
+| Sekitar 1,5 menit sesudah n8n jalan | Putaran pembersihan pertama | 13 menit 51 detik |
+| Tepat sesudah satu putaran (keadaan terburuk) | Putaran berikutnya | 14 menit 57 detik |
+
+Artinya:
+
+- Data pribadi di badan webhook bisa berada di database sampai sekitar 15 menit walau
+  eksekusinya sukses. Backup (F0-8) yang berjalan di sela itu ikut membawanya.
+- "Terhapus" di sini berarti barisnya dibuang (`DELETE`). Isi fisiknya masih bisa tersisa
+  di berkas tabel dan WAL Postgres sampai `VACUUM` dan daur ulang WAL.
+- Angka bawaan tidak diubah di F0-4.
+
+### Kontrol akses: hasil uji yang perlu diketahui
+
+Diuji di Caddy 2.11.9, n8n 3.7.6, dan fail2ban 1.1.0 (25 Des 2026).
+
+- **Badan tanpa `Content-Length`.** `request_body` di Caddy baru tahu badannya kelebihan
+  sesudah sebagian terkirim ke n8n. Pengirim mendapat 413, tetapi workflow tetap berjalan
+  kalau n8n tidak menunggu sampai badan habis: `application/octet-stream` (badan terpotong)
+  dan `multipart/form-data` yang penutupnya sudah lewat sebelum batas. Karena itu kiriman
+  chunked hanya diterima untuk JSON, teks, XML, dan `x-www-form-urlencoded`; jenis lain
+  dijawab 411. Untuk jenis yang diterima, workflow tidak pernah jalan kalau batas terlewati,
+  termasuk dengan opsi `rawBody` dan `binaryData` di node Webhook. n8n menerima paling
+  banyak 1.000.000 byte.
+- **Badan terkompresi ditolak (415).** Kiriman gzip 14,6 KB dibuka n8n menjadi 15 MB
+  (batasnya 16 MB), dan kelebihan di belakang aliran gzip tidak menghentikan workflow.
+  Semua `Content-Encoding` selain `identity` ditolak.
+- **Hanya HTTP/1.1.** Di HTTP/2, badan kosong tidak bisa dibedakan dari badan yang
+  dialirkan, sehingga `POST` kosong yang sah ikut ditolak 411. HTTP/2 dimatikan di Caddy;
+  klien otomatis memakai HTTP/1.1.
+- **Header rahasia di log.** Caddy bawaan hanya menyensor `Authorization` dan `Cookie`.
+  Saat n8n mati, `X-FMS-Key` dan `X-FMS-Signature` tercetak di `docker logs`. F0-4 membuang
+  semua header permintaan publik dari log akses maupun log bawaan. Log API admin Caddy,
+  yang hanya ada di dalam container, masih mencatat header healthcheck.
+- **Log akses hilang berarti fail2ban mati.** fail2ban 1.1.0 gagal start seluruhnya kalau
+  berkas log sebuah jail tidak ada, sehingga jail SSH ikut mati. Drop-in systemd membuat
+  berkas kosong sebelum setiap start.
+- **`fail2ban-client -t` tidak cukup.** Regex filter, `findtime`, `backend`, atau
+  `logencoding` yang salah lolos uji itu, lalu seluruh fail2ban mati sesudah restart.
+  `deploy.sh` menyimpan berkas lama dan mengembalikannya kalau jail tidak jalan.
+- **Jendela 10 menit (D-14) tidak persis.** fail2ban memperkirakan dari laju, jadi pengirim
+  sedikit di bawah 20 kali per 10 menit masih bisa terblokir. Hitungan di bawah 20 hilang
+  saat fail2ban di-restart.
+- **`/webhook/` tanpa nama menyajikan halaman editor** (sejak F0-3). `GET /webhook/`
+  dijawab n8n dengan kerangka HTML editor. Aset dan `/rest/*` tetap 403, jadi tidak bisa
+  dipakai masuk. Sekarang Caddy menolaknya.
+- **Permintaan dari server sendiri** (termasuk container n8n yang memanggil domain publik)
+  tercatat sebagai IP gateway Docker dan tidak pernah diblokir fail2ban.
+- **Koneksi yang diputus pengirim** sebelum dijawab: permintaannya tidak sampai diproses,
+  atau diproses dan tercatat dengan status 499. Keduanya tidak dihitung ke blokir, dan
+  pengirim tidak menerima hasil apa pun, sehingga tidak bisa dipakai menebak rahasia.
+  Menahan banjir semacam ini butuh rate limit, yang ditunda D-14.
+
+### Keterbatasan sejak F0-3 yang belum ditutup
+
+Ditemukan saat tinjauan F0-4, diajukan ke perencana di PR. Angka diukur di sandbox.
+
+- **Unggahan yang terputus tetap bisa dijalankan.** Kalau koneksi pengirim putus di tengah
+  unggahan, n8n menjalankan workflow berstatus sukses dengan badan separuh untuk jenis
+  yang tidak ia urai (`application/octet-stream`, `application/pdf`). JSON, teks, form,
+  XML, dan multipart tidak dijalankan. Untuk `octet-stream`, webhook dengan opsi `rawBody`
+  berakhir galat. `request_buffers` di Caddy menutup celah ini, tetapi 300 unggahan 1 MB
+  yang ditahan membuat Caddy mati kehabisan memori (batas 128 MB; tanpa opsi itu puncaknya
+  58 MiB), jadi tidak dipakai. Untuk F0-6: router wajib memverifikasi tanda tangan atas
+  badan mentah sebelum memproses, sehingga badan separuh tertolak.
+- **Koneksi massal bisa menghabiskan memori Caddy.** Ribuan koneksi yang sengaja ditahan
+  dapat membuat Caddy mati kehabisan memori (batas 128 MB) lalu dimulai ulang otomatis.
+  Caddy sudah memutus header yang tak selesai sesudah 1 menit (bawaan). Batas jumlah
+  koneksi termasuk rate limit, yang ditunda D-14.
+
+### Keputusan v1.3 yang belum diterapkan
+
+D-24 (kunci induk di runner), D-26 (mematikan community packages, API publik, notifikasi,
+dan template), D-29 (versi Docker dikunci dan `daemon.json`), dan D-31 (batas role
+`integ_app`) belum punya paket. Tidak dikerjakan di F0-4; paketnya ditanyakan ke
+perencana. D-28 (`/healthz/readiness` publik) diterapkan di F0-4 karena aturannya ada di
+Caddy.
+
+### Angka dan pilihan F0-4 yang belum ditetapkan instruksi
+
+Usulan developer, diajukan ke perencana di PR.
+
+| Butir | Nilai | Dipakai di |
+| --- | --- | --- |
+| Batas badan "1 MB" | 1.000.000 byte | `Caddyfile` |
+| Protokol HTTP di pintu publik | HTTP/1.1 saja | `Caddyfile` |
+| Jenis konten yang boleh tanpa `Content-Length` | JSON, teks, XML, `x-www-form-urlencoded`; lainnya 411 | `Caddyfile` |
+| Badan terkompresi (`Content-Encoding`) | ditolak 415 | `Caddyfile` |
+| HSTS `max-age` | 31536000 detik (1 tahun) | `Caddyfile` |
+| `X-Frame-Options`, `Referrer-Policy` | `DENY`, `no-referrer` | `Caddyfile` |
+| Rotasi log akses | 10 MB per berkas, 5 cadangan per host di luar berkas aktif (rotasi Docker F0-2: 5 berkas termasuk yang aktif) | `Caddyfile` |
+| Umur cadangan log akses | 90 hari (bawaan Caddy). Berkas yang sedang ditulis baru dirotasi saat 10 MB, jadi barisnya bisa lebih tua | `Caddyfile` |
+| Prioritas aturan blokir nftables | prerouting, -150 (sebelum DNAT Docker) | jail `integrasi-web` |
+| Tunggu jail fail2ban aktif | 30 kali, jeda 1 detik | `deploy.sh` |
+| Tunggu baris log akses dan aturan blokir | 10 kali, jeda 1 detik | `deploy.sh` |

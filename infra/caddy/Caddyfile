@@ -1,34 +1,147 @@
-# Satu-satunya pintu publik (paket F0-3, keputusan D-06): default tolak.
-# Hanya /webhook/* dan /healthz yang diteruskan ke n8n. Semua path lain dijawab 403.
-# Editor tidak lewat sini; dibuka lewat SSH tunnel (D-04).
-# Pengerasan lanjutan (header, batas badan, log akses) dikerjakan di F0-4.
+# Satu-satunya pintu publik (paket F0-3 dan F0-4, keputusan D-06): default tolak.
+# Hanya /webhook/*, /healthz, dan /healthz/readiness (D-28) yang diteruskan ke n8n. Semua
+# path lain dijawab 403, dan nama host lain diputus tanpa jawaban. Editor tidak lewat sini;
+# dibuka lewat SSH tunnel (D-04).
 {
 	servers {
-		# HTTP/3 memakai UDP 443, yang tidak dibuka.
-		protocols h1 h2
+		# Hanya HTTP/1.1. Di HTTP/2, badan kosong dan badan yang dialirkan sama-sama datang
+		# tanpa Content-Length, sehingga aturan 411 di bawah tidak bisa membedakannya.
+		# Penerima webhook tidak membutuhkan HTTP/2. HTTP/3 memakai UDP 443, tidak dibuka.
+		protocols h1
+	}
+	# Log bawaan (docker logs) menyertakan permintaan saat ada galat. Semua header dibuang
+	# (Caddy hanya menyensor Authorization dan Cookie, bukan X-FMS-*) dan query disensor.
+	log default {
+		format filter {
+			wrap json
+			request>headers delete
+			request>uri regexp \?.* ?DISENSOR
+		}
 	}
 }
 
+# Dipasang saat jawaban dikirim (defer) supaya menimpa header dari n8n, bukan menambah.
+# Tanpa includeSubDomains dan preload: subdomain lain di luar scope Fase 0.
+(header_keamanan) {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		-Server
+		-Via
+		defer
+	}
+}
+
+# Log akses JSON per host. Badan tidak pernah dicatat, semua header dibuang (User-Agent
+# ditambahkan lagi), dan query disensor. Jail fail2ban "integrasi-web" (infra/fail2ban/)
+# membaca berkas ini: format barisnya jangan diubah tanpa menguji ulang filternya.
+(log_akses) {
+	log {
+		output file /var/log/integrasi/caddy/{args[0]}.log {
+			mode 0600
+			roll_size 10MiB
+			roll_keep 5
+			roll_keep_for 2160h
+		}
+		format filter {
+			wrap json
+			request>headers delete
+			resp_headers delete
+			request>uri regexp \?.* ?DISENSOR
+		}
+	}
+	# "<" supaya tetap tercatat saat jawaban dibatalkan.
+	log_append <user_agent {http.request.header.User-Agent}
+}
+
+# "/webhook/" tanpa nama webhook ditolak: n8n menjawabnya dengan halaman editor.
+#
 # Yang diperiksa adalah alamat mentah seperti dikirim klien, sebab itulah yang diterima
 # n8n. Pencocok "path" bawaan merapikan "..", "//", dan %2F lebih dulu, sehingga Caddy
 # bisa mengira "/webhook/..." padahal n8n membaca "/rest/...".
 (pintu_n8n) {
+	import header_keamanan
 	@diteruskan {
-		vars_regexp {http.request.orig_uri} ^(/healthz|/webhook/[^?]*)(\?.*)?$
-		not vars_regexp {http.request.orig_uri} ^[^?]*(\.\.|//|\\|%2[eEfF]|%5[cC])
+		vars_regexp {http.request.orig_uri} ^(/healthz(/readiness)?|/webhook/[^?]+)(\?.*)?$
+		# %00 ditolak di path maupun query.
+		not vars_regexp {http.request.orig_uri} ^[^?]*(\.\.|//|\\|%2[eEfF]|%5[cC])|%00
 	}
 	handle @diteruskan {
-		reverse_proxy {args[0]}
+		route {
+			# 1MB = 1.000.000 byte. Berlaku juga tanpa Content-Length (jawaban 413).
+			request_body {
+				max_size 1MB
+			}
+			# Badan terkompresi ditolak (415): n8n membukanya sampai 16 MB, sehingga batas
+			# 1 MB bisa dilewati dengan kiriman belasan KB.
+			@terkompresi {
+				header Content-Encoding *
+				not vars_regexp {http.request.header.Content-Encoding} (?i)^identity$
+			}
+			respond @terkompresi 415
+			# Tanpa Content-Length, kelebihan baru ketahuan sesudah sebagian badan terkirim
+			# ke n8n. n8n membatalkannya hanya untuk jenis konten yang ia baca sampai habis.
+			# multipart bisa selesai lebih dulu dan jenis lain (mis. application/octet-stream)
+			# tidak ditunggu, jadi keduanya wajib memakai Content-Length (411).
+			@potong {
+				header Transfer-Encoding *
+				not vars_regexp {http.request.header.Content-Type} (?i)^(application/(json|xml|x-www-form-urlencoded)|text/(plain|xml))\s*(;[^,]*)?$
+			}
+			respond @potong 411
+			# X-Forwarded-* sudah ditimpa Caddy. Dua header alamat lain dari klien dibuang.
+			reverse_proxy {args[0]} {
+				header_up -Forwarded
+				header_up -X-Real-IP
+			}
+		}
 	}
 	handle {
 		respond 403
 	}
+	# Galat (413, 502, dan lainnya) tidak lewat rute biasa: header dipasang lagi di sini.
+	# Pesan galat masuk log akses (field "galat"), bukan docker logs.
+	handle_errors {
+		import header_keamanan
+		log_append galat {err.message}
+		respond "" {err.status_code}
+	}
 }
 
 n8n.trilogikaedutama.id {
+	import log_akses n8n
 	import pintu_n8n n8n-prod:5678
 }
 
 n8n-staging.trilogikaedutama.id {
+	import log_akses n8n-staging
 	import pintu_n8n n8n-staging:5678
+}
+
+# Redirect ditulis sendiri supaya header Server ikut hilang dan permintaannya tercatat.
+# Tantangan ACME HTTP-01 dijawab Caddy sebelum rute mana pun.
+(alih_https) {
+	import header_keamanan
+	redir https://{host}{uri} 308
+}
+
+http://n8n.trilogikaedutama.id {
+	import log_akses n8n
+	import alih_https
+}
+
+http://n8n-staging.trilogikaedutama.id {
+	import log_akses n8n-staging
+	import alih_https
+}
+
+# Nama host lain diputus tanpa jawaban. SNI asing atau tanpa SNI sudah gagal di TLS karena
+# tidak ada sertifikatnya.
+http:// {
+	abort
+}
+
+https:// {
+	abort
 }
