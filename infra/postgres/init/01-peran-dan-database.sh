@@ -37,6 +37,7 @@ CREATE DATABASE integration OWNER integ_owner;
 -- Bawaan Postgres memberi setiap peran hak CONNECT dan TEMPORARY. Dicabut, lalu
 -- diberikan hanya kepada yang membutuhkan.
 REVOKE ALL ON DATABASE postgres FROM PUBLIC;
+REVOKE ALL ON DATABASE template1 FROM PUBLIC;
 REVOKE ALL ON DATABASE n8n FROM PUBLIC;
 REVOKE ALL ON DATABASE integration FROM PUBLIC;
 GRANT CONNECT ON DATABASE integration TO integ_app;
@@ -44,6 +45,9 @@ GRANT CONNECT ON DATABASE integration TO integ_app;
 \connect integration
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO integ_app;
+-- Bawaan Postgres mengizinkan setiap peran membuat large object, yang bisa mengisi disk
+-- tanpa lewat hak tabel.
+REVOKE EXECUTE ON FUNCTION lo_creat(integer), lo_create(oid), lo_from_bytea(oid, bytea) FROM PUBLIC;
 
 -- Berlaku untuk tabel dan sequence yang dibuat migrasi sesudah ini. DELETE diberikan
 -- per tabel oleh migrasinya (F0-5).

@@ -324,6 +324,16 @@ hasilnya() {
   [[ $("$@") == "$harapan" ]]
 }
 
+# Ketiga fungsi pembuat large object harus ditolak. Transaksinya dibatalkan, jadi tidak ada
+# sisa walau ternyata berhasil.
+large_object_ditolak() {
+  local panggilan
+  for panggilan in "lo_creat(-1)" "lo_create(0)" "lo_from_bytea(0, '')"; do
+    ditolak "permission denied for function" \
+      sql_app "$1" integration "begin; select $panggilan; rollback" || return 1
+  done
+}
+
 # Tidak ada nilai rahasia container (password, kunci enkripsi, token) di environment.
 env_bersih() {
   local instance=$1 layanan id lingkungan berkas
@@ -429,10 +439,13 @@ perintah_periksa() {
     # Tabel uji dibuat dan dibuang dalam satu transaksi yang dibatalkan.
     cek "$instance: integ_app tidak bisa DROP tabel milik integ_owner" ditolak "must be owner of table" \
       sql_admin "$instance" "begin; set local role integ_owner; create table uji_hak(x int); set local role integ_app; drop table uji_hak; rollback"
+    cek "$instance: integ_app tidak bisa membuat large object" large_object_ditolak "$instance"
     cek "$instance: integ_app tanpa hak istimewa dan tidak memiliki objek" hasilnya t sql_admin "$instance" \
-      "select not (rolsuper or rolcreaterole or rolcreatedb or rolreplication or rolbypassrls) and not pg_has_role('integ_app', 'integ_owner', 'member') and not exists (select 1 from pg_class where relowner = pg_roles.oid) from pg_roles where rolname = 'integ_app'"
+      "select not (rolsuper or rolcreaterole or rolcreatedb or rolreplication or rolbypassrls) and not pg_has_role('integ_app', 'integ_owner', 'member') and not exists (select 1 from pg_class where relowner = pg_roles.oid) and not exists (select 1 from pg_largeobject_metadata where lomowner = pg_roles.oid) from pg_roles where rolname = 'integ_app'"
     cek "$instance: integ_app tidak bisa membuka database n8n" ditolak "permission denied for database" \
       sql_app "$instance" n8n "select 1"
+    cek "$instance: integ_app hanya bisa membuka database integration" hasilnya integration sql_admin "$instance" \
+      "select string_agg(datname, ',' order by datname) from pg_database where datallowconn and has_database_privilege('integ_app', datname, 'connect')"
   done
 
   judul "5. Rahasia"

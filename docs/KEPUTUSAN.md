@@ -240,6 +240,14 @@ Healthcheck memakai `/healthz/readiness`, karena `/healthz` tetap 200 saat datab
 - Caddy juga dikeraskan: hanya-baca, tanpa capability selain membuka port, dan hanya
   mendengarkan di IPv4.
 
+### Hak database dan pemulihan (untuk F0-8)
+
+`integ_app` tidak bisa membuat large object: hak menjalankan `lo_creat`, `lo_create`, dan
+`lo_from_bytea` dicabut di database `integration`, dan hak membuka `template1` dicabut
+(audit F0-3, m-1). Pencabutan ini bisa hilang diam-diam saat restore: bila restore
+dijalankan oleh `integ_owner`, atau bila tujuannya database baru tanpa `--create`. Jadi
+restore dijalankan sebagai superuser `postgres`, lalu diperiksa dengan `deploy.sh periksa`.
+
 ### Angka yang dipakai F0-3 dan belum disetujui
 
 | Butir | Nilai |
