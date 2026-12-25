@@ -25,7 +25,8 @@ Kesimpulan hanya berlaku untuk commit di atas.
 Pemilik menjalankan `naik edge` di VPS pada 26 Des 2026 dengan commit `91e2f4c`.
 Keluarannya diperiksa auditor: semua pemeriksaan lolos, dan n8n tidak ikut dimulai ulang.
 Kunjungan uji dari browser tercatat dengan IP publik, bukan alamat internal Docker.
-Keluaran itu masih perlu ditempel di PR F0-4 sebelum merge, tanpa baris log.
+Keluaran itu (93 OK, 0 GAGAL) sudah ditempel di PR F0-4 tanpa baris log, lalu PR di-merge
+(`7a9415e`).
 
 ## Fokus audit
 
