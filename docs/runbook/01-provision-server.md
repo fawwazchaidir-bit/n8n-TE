@@ -75,6 +75,16 @@ git -C /opt/n8n-TE checkout <COMMIT-YANG-DIAUDIT>
 `<COMMIT-YANG-DIAUDIT>` adalah commit yang dinyatakan layak di
 `docs/audit/AUDIT-F0-2.md`.
 
+Pastikan kunci publik dari langkah 2 sudah sampai:
+
+```bash
+ssh-keygen -l -f /root/ops.pub
+```
+
+Harus muncul satu baris berisi `SHA256:` dan `ops-integrasi`. Kalau jawabannya
+`No such file or directory` atau `is not a public key file`, ulangi langkah 2 di terminal
+komputer admin, bukan di dalam sesi server.
+
 ## 4. Sesi A: pengerasan tahap 1
 
 ```bash
@@ -85,6 +95,9 @@ Saat diminta, ketik password sudo baru untuk `ops` dua kali dan simpan di passwo
 manager. Password ini dipakai untuk `sudo` dan untuk login di konsol serial, bukan
 untuk login SSH. Kalau dua ketikan tidak sama, skrip berhenti dengan `GAGAL`. Jalankan
 ulang perintah yang sama.
+
+Kalau apt sedang dipakai pembaruan otomatis (sering terjadi di VPS yang baru menyala),
+skrip menulis `apt sedang dipakai proses lain` dan menunggu sendiri sampai 10 menit.
 
 Kalau sesi A mendadak membeku di akhir tahap ini, IP Anda kemungkinan diblokir
 fail2ban karena beberapa kali salah password sebelumnya. Tunggu 10 menit, masuk lagi,
@@ -162,6 +175,7 @@ menyamarkan alamat IP. Jangan tambahkan tangkapan layar hPanel atau isi
 | `Connection reset by peer` atau `kex_exchange_identification` setelah salah login | sshd menahan sementara. Berhenti mencoba dan tunggu 1 sampai 10 menit |
 | `Connection refused` setelah beberapa kali gagal login | IP Anda diblokir fail2ban selama 10 menit. Tunggu, atau di server lihat daftarnya dengan `sudo fail2ban-client status sshd` lalu `sudo fail2ban-client set sshd unbanip <IP-ADMIN>` |
 | `Too many authentication failures` | Pakai `-i <kunci>` bersama `-o IdentitiesOnly=yes` seperti di langkah 5 |
+| `Could not get lock /var/lib/apt/lists/lock` | Proses apt lain masih jalan. Tunggu beberapa menit, lalu ulangi perintah yang sama. Jangan hapus berkas lock atau mematikan prosesnya |
 | Skrip berhenti dengan `dpkg was interrupted` | Jalankan `dpkg --configure -a` (di sesi `ops` pakai `sudo`), lalu ulangi skrip |
 | Lupa password sudo `ops` | Atur ulang password root di hPanel, masuk konsol serial sebagai root, jalankan `passwd ops` (belum diuji developer; bila tidak berhasil, jangan tutup sesi yang masih terbuka dan laporkan ke pemilik) |
 | `verify-host.sh` gagal di "hanya 22, 80, atau 443" | Cari programnya dengan `sudo ss -tlnp`, lalu laporkan ke pemilik. Jangan menambah aturan firewall |
@@ -222,7 +236,8 @@ ssh -i "$HOME/.ssh/<KUNCI-BARU>" -o IdentitiesOnly=yes ops@<IP-SERVER>
 ```
 
 5. Hanya setelah langkah 4 berhasil: di sesi itu, ganti seluruh daftar kunci dengan
-   kunci baru. Perintah ini **mencabut semua kunci lain**.
+   kunci baru. Perintah ini **mencabut semua kunci lain**. Biarkan sesi ini dan sesi
+   yang dipakai di langkah 3 tetap terbuka sampai kunci baru teruji lagi di langkah 6.
 
 ```bash
 tr -d '\r' < ~/ops-baru.pub > ~/.ssh/authorized_keys
@@ -268,5 +283,5 @@ Jalankan sebagai root (konsol hPanel atau `sudo`). Hanya untuk pemulihan.
 - Port yang dipublikasikan Docker **melewati ufw**. Di F0-3 hanya Caddy yang boleh
   membuka port ke publik. Layanan lain tidak membuka port, atau hanya di `127.0.0.1`.
 - Penerusan port SSH tetap aktif karena editor n8n dibuka lewat SSH tunnel (D-04).
-- Menjalankan ulang `harden.sh` tidak memutakhirkan Docker. Versi yang terpasang
-  dicatat lewat `verify-host.sh`.
+- Menjalankan ulang `harden.sh` tidak memutakhirkan Docker. Cara memutakhirkannya ada
+  di [runbook 02](02-deploy-stack.md#memutakhirkan-docker-engine).

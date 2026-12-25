@@ -1,0 +1,34 @@
+# Satu-satunya pintu publik (paket F0-3, keputusan D-06): default tolak.
+# Hanya /webhook/* dan /healthz yang diteruskan ke n8n. Semua path lain dijawab 403.
+# Editor tidak lewat sini; dibuka lewat SSH tunnel (D-04).
+# Pengerasan lanjutan (header, batas badan, log akses) dikerjakan di F0-4.
+{
+	servers {
+		# HTTP/3 memakai UDP 443, yang tidak dibuka.
+		protocols h1 h2
+	}
+}
+
+# Yang diperiksa adalah alamat mentah seperti dikirim klien, sebab itulah yang diterima
+# n8n. Pencocok "path" bawaan merapikan "..", "//", dan %2F lebih dulu, sehingga Caddy
+# bisa mengira "/webhook/..." padahal n8n membaca "/rest/...".
+(pintu_n8n) {
+	@diteruskan {
+		vars_regexp {http.request.orig_uri} ^(/healthz|/webhook/[^?]*)(\?.*)?$
+		not vars_regexp {http.request.orig_uri} ^[^?]*(\.\.|//|\\|%2[eEfF]|%5[cC])
+	}
+	handle @diteruskan {
+		reverse_proxy {args[0]}
+	}
+	handle {
+		respond 403
+	}
+}
+
+n8n.trilogikaedutama.id {
+	import pintu_n8n n8n-prod:5678
+}
+
+n8n-staging.trilogikaedutama.id {
+	import pintu_n8n n8n-staging:5678
+}

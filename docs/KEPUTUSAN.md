@@ -143,16 +143,31 @@ Sisa sekitar 1,9 GB untuk sistem dan Gotenberg di fase B2, ditambah swap 4 GB.
   instruksi sudah sejalan dengan keputusan ini (M-1 ditutup).
 - 24 Des 2026: pemilik menyetujui A-03 dan A-08. Status di dokumen instruksi
   diperbarui oleh perencana.
+- 25 Des 2026: 2FA (MFA) akun owner n8n baru **wajib saat UAT**, bukan di F0-3, sehingga
+  bukti 2FA tidak menahan merge F0-3. Risiko selama ditunda dan saran auditor ada di
+  `docs/audit/AUDIT-F0-3.md`. Belum ditetapkan: kapan UAT berlangsung. Gate keluar Fase 0
+  di instruksi masih mensyaratkan akun owner ber-MFA.
 
 ## Versi
 
-Postgres 17 (D-08), Caddy 2, dan n8n dikunci ke versi
-stabil terbaru saat F0-3 dikerjakan. Nomor versi n8n persisnya dicatat di sini.
+Dikunci di F0-3 (24 Des 2026). Tag dan digest yang sama dipakai di `infra/`.
 
-Node.js di CI: `24.24.0` (lini 24 LTS, D-22), sampai versi mayornya mengikuti image n8n di F0-3.
+| Komponen | Versi | Digest |
+| --- | --- | --- |
+| `n8nio/n8n` | `3.7.6` (tag `stable`; 3.8.x masih beta) | `sha256:159f0a34add1ebc16dfc788997f2c2d7efafc505527ce735564245520df7d7b4` |
+| `n8nio/runners` | `3.7.6-distroless` | `sha256:de67a6b46636e141841b85dda4417b457cf6eb52499a32d6437a8f86285e3833` |
+| `postgres` (D-08) | `17.12` | `sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57` |
+| `caddy` | `2.11.9` | `sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7` |
 
-Image Postgres untuk CI: `postgres:17.12` (rilis minor 17 terbaru per 24 Des 2026), digest
-`sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57`.
+n8n 3.7.6 memakai Node 26.15.1, jadi Node di CI mengikuti (D-22). Image Postgres CI sama
+dengan image stack.
+
+Sumber yang dibaca (D-07, D-08): repo `n8n-io/n8n-docs` commit `10be55e` (24 Des 2026),
+yaitu `deploy/host-n8n/configure-n8n/set-up-task-runners.md`,
+`security/harden-task-runners.md`, `choose-n8ns-database.md`, dan
+`changelog/v30-breaking-changes.md`, ditambah kode di dalam image 3.7.6. Matriks Postgres
+di sana (per Juli 2026): **17 dan 18 didukung**, 16 hanya kompatibilitas sampai rilis
+PostgreSQL 19.1.
 
 ## Angka CI
 
@@ -166,5 +181,87 @@ D-22 dan diajukan ke perencana di PR.
 | `actions/checkout` | `v7.0.1`, commit `3d3c42e5aac5ba805825da76410c181273ba90b1` | `.github/workflows/ci.yml` |
 | gitleaks | `8.30.1`, SHA-256 `551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb` (linux x64) | `.github/workflows/ci.yml` |
 | `actions/setup-node` | `v7.2.0`, commit `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce` | `.github/workflows/ci.yml` |
-| Node.js | `24.24.0` | `.github/workflows/ci.yml` |
+| Node.js | `26.15.1` (mengikuti image n8n, D-22) | `.github/workflows/ci.yml` |
 | Image Postgres untuk CI | `postgres:17.12`, digest `sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57` | `.github/workflows/ci.yml` |
+
+## Catatan developer F0-3
+
+Bukan keputusan. Isinya hal yang diwajibkan F0-3 untuk dicatat, plus temuan yang perlu
+dilihat perencana.
+
+### Risiko: environment terbaca dari workflow
+
+Code node harus bisa membaca `INTEGRATION_MASTER_KEY`, jadi
+`N8N_BLOCK_ENV_ACCESS_IN_NODE=false`. Akibatnya:
+
+- Setiap orang yang bisa mengedit workflow di satu instance bisa membaca seluruh
+  environment container n8n instance itu, lewat Code node maupun ekspresi `{{ $env.X }}`,
+  termasuk `INTEGRATION_MASTER_KEY`. Rahasia API semua sistem konsumen diturunkan dari
+  kunci itu (F0-6), jadi akun editor setara akses penuh ke autentikasi event.
+- Diterima karena editor hanya terbuka lewat SSH tunnel (D-04), artinya hanya untuk
+  pemegang kunci SSH server yang juga punya akun n8n.
+- Pengurang: password database, kunci enkripsi, dan token runner diberikan sebagai berkas
+  (variabel `_FILE`), sehingga tidak terbaca lewat `$env`. Diuji di 3.7.6.
+
+Aturan turunannya: jangan menambah rahasia sebagai nilai environment di container n8n, dan
+jangan memasukkan modul `process` ke allowlist Code node (bisa dipakai menembus allowlist).
+`Object.keys($env)` selalu mengembalikan daftar kosong walau nilainya terbaca per nama,
+jadi itu bukan bukti aman.
+
+Kunci enkripsi juga tersimpan polos di volume n8n (`/home/node/.n8n/config`), sehingga
+salinan volume ikut membawa kunci. Perlu diperhatikan di F0-8.
+
+### Temuan soal D-07
+
+Dengan runner mode external, `$env` di Code node membaca environment **proses n8n utama**,
+bukan environment container runner (diuji di 3.7.6). `INTEGRATION_MASTER_KEY` tetap
+diteruskan ke runner sesuai D-07, tetapi nilai yang dipakai Code node berasal dari
+container n8n. Pilihan untuk perencana diajukan di PR F0-3.
+
+### Perbedaan nama variabel terhadap instruksi
+
+| Instruksi | Dipakai | Alasan |
+| --- | --- | --- |
+| `WEBHOOK_URL` | `N8N_WEBHOOK_URL` | Nama lama usang di 3.7.6 |
+| `N8N_ENCRYPTION_KEY` | `N8N_ENCRYPTION_KEY_FILE` | Supaya tidak terbaca lewat `$env` |
+| Password Postgres | `DB_POSTGRESDB_PASSWORD_FILE` | Sama |
+| `NODE_FUNCTION_ALLOW_BUILTIN=crypto` | Diset, dan berlaku lewat `infra/runners/n8n-task-runners.json` | Di mode external, runner membaca allowlist dari berkas itu |
+| (tidak disebut) | `N8N_EDITOR_BASE_URL` | Alamat editor lewat tunnel, dipakai untuk tautan dan callback |
+| (tidak disebut) | `N8N_RUNNERS_*`, `N8N_PYTHON_ENABLED=false` | Runner mode external (D-07), tanpa Python |
+
+Healthcheck memakai `/healthz/readiness`, karena `/healthz` tetap 200 saat database mati.
+
+### Pelaksanaan D-07 dan D-19
+
+- Runner memakai image distroless (tanpa shell, user 65532), filesystem hanya-baca,
+  tanpa capability, di jaringan tanpa jalan keluar. Profil AppArmor yang disarankan
+  dokumentasi belum dipasang.
+- Token runner diberikan lewat `N8N_RUNNERS_AUTH_TOKEN_FILE` di kedua sisi. Di container
+  runners cara ini berjalan di 3.7.6 (diuji dengan token benar dan salah), tetapi
+  dokumentasi n8n menyatakan tidak didukung. Harus diuji ulang setiap kenaikan versi.
+- Jaringan ke Caddy dibuat dua, `edge_prod` dan `edge_staging`, bukan satu `edge_net`,
+  supaya staging tidak bisa menjangkau produksi (D-19).
+- Caddy juga dikeraskan: hanya-baca, tanpa capability selain membuka port, dan hanya
+  mendengarkan di IPv4.
+
+### Hak database dan pemulihan (untuk F0-8)
+
+`integ_app` tidak bisa membuat large object: hak menjalankan `lo_creat`, `lo_create`, dan
+`lo_from_bytea` dicabut di database `integration`, dan hak membuka `template1` dicabut
+(audit F0-3, m-1). Pencabutan ini bisa hilang diam-diam saat restore: bila restore
+dijalankan oleh `integ_owner`, atau bila tujuannya database baru tanpa `--create`. Jadi
+restore dijalankan sebagai superuser `postgres`, lalu diperiksa dengan `deploy.sh periksa`.
+
+### Angka yang dipakai F0-3 dan belum disetujui
+
+| Butir | Nilai |
+| --- | --- |
+| Healthcheck Postgres (interval, timeout, percobaan, masa awal) | 10 detik, 5 detik, 10, 60 detik |
+| Healthcheck n8n | 10 detik, 5 detik, 6, 180 detik |
+| Healthcheck runner | 30 detik, 10 detik, 3, 60 detik |
+| Healthcheck Caddy | 10 detik, 5 detik, 6, 30 detik |
+| `deploy.sh`: batas tunggu container sehat | 600 detik |
+| `deploy.sh`: tunggu HTTPS dan runner tersambung | 12 kali, jeda 5 detik |
+| `deploy.sh`: tunggu container yang masih "starting" | 36 kali, jeda 5 detik |
+| `deploy.sh`: batas satu permintaan HTTP dan baca sertifikat | 15 detik |
+| `harden.sh`: ulangi `apt-get update` saat apt terkunci | 60 kali, jeda 10 detik |

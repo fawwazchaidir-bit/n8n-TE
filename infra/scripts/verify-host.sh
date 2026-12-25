@@ -73,6 +73,11 @@ for siapa in root "$PENGGUNA"; do
     cek "$siapa: $nilai" sama "$(grep -cx -- "$nilai" <<<"$efektif"$'\n'"$dari_luar" || true)" 2
   done
 done
+# Editor n8n hanya dibuka lewat SSH tunnel (D-04), jadi penerusan port harus tetap hidup.
+tunnel=$(sshd -T -C "user=$PENGGUNA,host=localhost,addr=192.0.2.1" || true)
+for nilai in 'allowtcpforwarding yes' 'disableforwarding no'; do
+  cek "$PENGGUNA: $nilai (SSH tunnel)" grep -qx -- "$nilai" <<<"$tunnel"
+done
 jumlah_match=$(cat /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null |
   grep -ciE '^[[:space:]]*match[[:space:]]' || true)
 cek "tidak ada blok Match yang bisa melonggarkan aturan di atas" sama "$jumlah_match" 0
