@@ -1,23 +1,55 @@
 # AUDIT F0-3: Stack n8n, Postgres, dan Caddy
 
 - PR: [fawwazchaidir-bit/n8n-TE#6](https://github.com/fawwazchaidir-bit/n8n-TE/pull/6)
-- Commit yang diaudit: `5c416d379404be36441b6320aa7f6323a1ae97cf`
-- Tanggal: 24 Des 2026
+- Commit yang diaudit:
+  - Putaran 1: `5c416d379404be36441b6320aa7f6323a1ae97cf` (24 Des 2026)
+  - Putaran 2: `bb835c975724a8859211c2cbadb813e7ff4ed3e6` (25 Des 2026)
 - Acuan: instruksi Fase 0, paket F0-3, termasuk revisi v1.1 (D-04, D-06, D-07, D-08) dan
   v1.2 (D-19, D-21, D-22)
 
 ## Kesimpulan
 
-**Belum layak merge.** 0 Blocker, 1 Mayor (M-1), 4 Minor.
+**Layak merge dengan catatan minor**, untuk commit `bb835c9`. 0 Blocker, 0 Mayor, 3 Minor
+terbuka (m-2, m-3, m-4).
 
-M-1 hanya soal nama satu job CI. Isi stack-nya lolos semua uji inti di bawah. Urutannya:
+Urutannya mengikuti siklus paket di instruksi:
 
-1. Developer memperbaiki M-1. Minor boleh sekalian.
-2. Auditor memeriksa commit baru dan menyatakan commit mana yang layak dijalankan di VPS.
-3. Pemilik menjalankan runbook 02 dan menempel bukti di PR.
-4. Merge.
+1. Commit `bb835c9` **layak dijalankan di VPS** lewat runbook 02.
+2. Merge dilakukan **setelah** bukti dari server asli ada di PR: keluaran
+   `deploy.sh periksa` dengan `HASIL: semua pemeriksaan lolos`, dan permintaan kode 2FA di
+   kedua instance.
 
-Kesimpulan hanya berlaku untuk commit di atas.
+Kesimpulan hanya berlaku untuk commit di atas. Commit baru di PR ini perlu diperiksa lagi.
+
+## Putaran 2
+
+Perubahan sejak putaran 1 hanya di empat berkas dan sesuai temuan, tanpa tambahan scope.
+
+| Temuan | Status | Bukti |
+| --- | --- | --- |
+| M-1, nama job CI | Selesai | Keenam nama job sama dengan ruleset, semua hijau, dan status PR berubah dari `blocked` ke `clean` |
+| m-1, large object | Selesai | `lo_creat`, `lo_create`, `lo_from_bytea`, dan `lo_import` ditolak untuk `integ_app` di kedua instance |
+| m-2, m-3, m-4 | Terbuka | Tidak menahan merge. m-3 dan m-4 cocok dikerjakan di F0-4 |
+
+Developer juga menutup `template1`, yang terlewat di saran auditor: di sana `integ_app`
+masih bisa membuat large object. Sekarang `integ_app` hanya bisa membuka `integration`.
+
+Uji ulang dari deploy baru:
+
+- `periksa`: 56 OK. Satu-satunya yang gagal adalah port 2024 milik mesin uji.
+- Hak sengaja dibuka lagi (`lo_from_bytea` di prod, `template1` di staging): `periksa`
+  menangkap keduanya. Perintah pencabutan di PR memulihkannya.
+- `integ_owner` tetap bisa membuat tabel, dan `integ_app` tetap bisa INSERT dan UPDATE.
+- Uji Code node, node berkas, dan sebagian uji pintu publik diulang di prod, hasilnya sama.
+- gitleaks dan shellcheck bersih.
+- Klaim developer terbukti: saat Postgres mati, `/healthz` tetap 200 dan readiness 503.
+
+Pertanyaan baru developer nomor 9 (hak bawaan lain milik `integ_app`): pendapat auditor,
+terima sebagai risiko di Fase 0. Pemakaian disk dipantau di F0-7, dan perubahan password
+sudah tertangkap `periksa`. `temp_file_limit` boleh ditambahkan bila perencana menetapkan
+angkanya.
+
+Bagian di bawah ini adalah laporan putaran 1 dan dibiarkan sebagai catatan.
 
 ## Mayor
 
@@ -155,5 +187,5 @@ Keputusan tetap di perencana.
 - Beban nyata terhadap batas RAM, dan perilaku saat disk penuh.
 - Perintah pemulihan rahasia, pembatalan ke commit lama, pemutakhiran Docker, dan
   `mfa:disable` di runbook 02. Dibaca, tidak dijalankan.
-- Perilaku `/healthz` saat database mati (klaim developer).
+- Catatan restore untuk F0-8 di `docs/KEPUTUSAN.md`. Diuji di paket F0-8.
 - Klaim soal isi dokumentasi n8n, karena repo itu di luar akses sesi audit.
