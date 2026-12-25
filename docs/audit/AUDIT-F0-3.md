@@ -15,11 +15,25 @@ terbuka (m-2, m-3, m-4).
 Urutannya mengikuti siklus paket di instruksi:
 
 1. Commit `bb835c9` **layak dijalankan di VPS** lewat runbook 02.
-2. Merge dilakukan **setelah** bukti dari server asli ada di PR: keluaran
-   `deploy.sh periksa` dengan `HASIL: semua pemeriksaan lolos`, dan permintaan kode 2FA di
-   kedua instance.
+2. Merge dilakukan **setelah** keluaran `deploy.sh periksa` dari server asli ada di PR
+   dengan `HASIL: semua pemeriksaan lolos`.
+3. Bukti 2FA **tidak lagi menahan merge F0-3**, sesuai keputusan pemilik di bawah.
 
 Kesimpulan hanya berlaku untuk commit di atas. Commit baru di PR ini perlu diperiksa lagi.
+
+## Keputusan pemilik: 2FA ditunda sampai UAT
+
+Pada 25 Des 2026 pemilik memutuskan 2FA akun owner baru wajib saat UAT. Instruksi F0-3
+semula memintanya di paket ini, jadi butir itu berstatus **ditunda**, bukan lolos.
+
+- **Risiko selama ditunda:** siapa pun yang memegang kunci SSH server dan password owner
+  bisa membuka n8n, memakai kredensial di dalamnya, dan membaca `INTEGRATION_MASTER_KEY`.
+- **Pengurang:** editor hanya terbuka lewat SSH tunnel, dan n8n masih kosong.
+- **Saran auditor:** aktifkan sebelum kredensial asli pertama masuk ke n8n, bila itu terjadi
+  lebih dulu daripada UAT.
+- **Belum selesai:** keputusan ini perlu dicatat di `docs/KEPUTUSAN.md`, runbook 02 perlu
+  disesuaikan, dan perencana perlu menetapkan kapan UAT berlangsung. Gate Fase 0 di
+  instruksi masih mensyaratkan akun owner ber-MFA.
 
 ## Putaran 2
 
@@ -183,7 +197,7 @@ Keputusan tetap di perencana.
 
 ## Tidak diverifikasi
 
-- VPS asli: sertifikat Let's Encrypt, tunnel dari komputer admin, dan login dengan MFA.
+- VPS asli: sertifikat Let's Encrypt, tunnel dari komputer admin, dan login dengan MFA (ditunda sampai UAT).
 - Beban nyata terhadap batas RAM, dan perilaku saat disk penuh.
 - Perintah pemulihan rahasia, pembatalan ke commit lama, pemutakhiran Docker, dan
   `mfa:disable` di runbook 02. Dibaca, tidak dijalankan.
