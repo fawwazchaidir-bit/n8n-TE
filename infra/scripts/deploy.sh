@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Menjalankan stack n8n di server (paket F0-3).
+# Menjalankan stack n8n di server (paket F0-3), termasuk kontrol akses (paket F0-4).
 # Cara pakai lengkap: docs/runbook/02-deploy-stack.md
 #
 # Nilai rahasia tidak pernah dicetak. Keluaran "periksa" aman ditempel di PR (repo
@@ -16,6 +16,16 @@ readonly INSTANCES=(staging prod)
 readonly RAHASIA_CONTAINER=(db_admin_password db_n8n_password db_integ_owner_password
   db_integ_app_password n8n_encryption_key runners_auth_token)
 readonly BATAS_TUNGGU=600
+# Log akses Caddy (nama berkas sama dengan di infra/caddy/Caddyfile) dan jail yang
+# membacanya.
+readonly LOG_AKSES=/var/log/integrasi/caddy
+readonly LOG_HOST=(n8n n8n-staging)
+readonly JAIL=integrasi-web
+readonly BERKAS_FAIL2BAN=(
+  filter.d/integrasi-web.conf:/etc/fail2ban/filter.d/integrasi-web.conf
+  jail.d/integrasi-web.local:/etc/fail2ban/jail.d/integrasi-web.local
+  fail2ban.service.d/integrasi.conf:/etc/systemd/system/fail2ban.service.d/integrasi.conf
+)
 
 # Nilai dari shell tidak boleh menimpa berkas konfigurasi instance.
 unset INSTANCE N8N_DOMAIN EDITOR_PORT EDITOR_URL N8N_IMAGE RUNNERS_IMAGE POSTGRES_IMAGE \
@@ -167,11 +177,100 @@ naikkan_instance() {
   stack "$1" up -d --no-deps --force-recreate --wait --wait-timeout "$BATAS_TUNGGU" runners
 }
 
+# Berkas log akses harus ada sebelum Caddy dan fail2ban jalan, dan milik root: Caddy
+# (tanpa CAP_DAC_OVERRIDE) gagal start kalau berkasnya milik pengguna lain.
+siapkan_log_akses() {
+  local nama
+  install -d -m 750 -o root -g root "$LOG_AKSES"
+  for nama in "${LOG_HOST[@]}"; do
+    [[ -e $LOG_AKSES/$nama.log ]] || (umask 077 && : >"$LOG_AKSES/$nama.log")
+    chown root:root "$LOG_AKSES/$nama.log"
+    chmod 600 "$LOG_AKSES/$nama.log"
+  done
+}
+
+# Berkas diuji dulu di salinan /etc/fail2ban: konfigurasi yang salah membuat seluruh
+# fail2ban gagal start, termasuk jail SSH.
+# Benar kalau ada berkas jail yang lebih baru daripada start terakhir fail2ban, misalnya
+# karena pemasangan terputus sebelum restart. Pola yang sama dipakai harden.sh.
+jail_belum_dimuat() {
+  local butir mulai
+  mulai=$(systemctl show --timestamp=unix -p ActiveEnterTimestamp --value fail2ban)
+  for butir in "${BERKAS_FAIL2BAN[@]}"; do
+    (($(stat -c %Y "${butir#*:}") <= ${mulai#@})) || return 0
+  done
+  return 1
+}
+
+# Benar kalau jail jalan. Server yang menolak konfigurasi mati dalam waktu kurang dari satu
+# detik sesudah start, jadi ditunggu dulu sebelum ditanya.
+jail_jalan() {
+  local percobaan
+  for ((percobaan = 1; percobaan <= 30; percobaan++)); do
+    sleep 1
+    if jail_aktif "$JAIL"; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+pasang_jail() {
+  local butir dari tujuan salinan cadangan berubah=0
+  salinan=$(mktemp -d)
+  cp -a /etc/fail2ban/. "$salinan"
+  for butir in "${BERKAS_FAIL2BAN[@]}"; do
+    dari=$INFRA/fail2ban/${butir%%:*} tujuan=${butir#*:}
+    if [[ $tujuan == /etc/fail2ban/* ]]; then
+      install -m 0644 "$dari" "$salinan/${butir%%:*}"
+    fi
+    cmp -s "$dari" "$tujuan" || berubah=1
+  done
+  if ! fail2ban-client -c "$salinan" -t >/dev/null; then
+    rm -rf "$salinan"
+    gagal "Konfigurasi jail $JAIL tidak sah (pesan di atas). fail2ban tidak diubah."
+  fi
+  rm -rf "$salinan"
+  if ((berubah == 0)) && jail_aktif "$JAIL" && ! jail_belum_dimuat; then
+    return 0
+  fi
+
+  info "Memasang jail fail2ban $JAIL"
+  # "-t" meloloskan kesalahan yang mematikan seluruh fail2ban, jail SSH ikut (misalnya
+  # regex filter yang rusak). Karena itu berkas lama disimpan untuk dikembalikan.
+  cadangan=$(mktemp -d)
+  for butir in "${BERKAS_FAIL2BAN[@]}"; do
+    tujuan=${butir#*:}
+    [[ ! -e $tujuan ]] || install -D -p -m 0644 "$tujuan" "$cadangan/${butir%%:*}"
+    install -D -m 0644 "$INFRA/fail2ban/${butir%%:*}" "$tujuan"
+  done
+  systemctl daemon-reload
+  # Daftar blokir yang masih berlaku tersimpan dan dipasang lagi sesudah restart.
+  if systemctl restart fail2ban && jail_jalan; then
+    rm -rf "$cadangan"
+    return 0
+  fi
+  for butir in "${BERKAS_FAIL2BAN[@]}"; do
+    tujuan=${butir#*:}
+    if [[ -e $cadangan/${butir%%:*} ]]; then
+      cp -p "$cadangan/${butir%%:*}" "$tujuan"
+    else
+      rm -f "$tujuan"
+    fi
+  done
+  rm -rf "$cadangan"
+  systemctl daemon-reload
+  systemctl restart fail2ban || true
+  gagal "Jail $JAIL tidak jalan, berkas fail2ban dikembalikan. Lihat: sudo tail -n 50 /var/log/fail2ban.log"
+}
+
 naikkan_edge() {
   info "Menjalankan edge (Caddy)"
+  siapkan_log_akses
   segarkan edge
   stack edge up -d --wait --wait-timeout "$BATAS_TUNGGU"
   stack edge exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+  pasang_jail
 }
 
 perintah_naik() {
@@ -189,6 +288,10 @@ perintah_naik() {
   done
   wajib_rahasia_sah
   wajib_rahasia_beda
+  if [[ $bagian == semua || $bagian == edge ]]; then
+    command -v fail2ban-client >/dev/null ||
+      gagal "fail2ban belum terpasang. Jalankan runbook 01 (harden.sh) dulu."
+  fi
   for instance in "${INSTANCES[@]}" edge; do
     stack "$instance" config --quiet || gagal "Konfigurasi compose $instance tidak sah."
   done
@@ -369,8 +472,115 @@ tunggu_https() {
   done
 }
 
+# Jawaban untuk badan permintaan text/plain sebesar <byte>.
+# kode_badan <url> <byte> [tanpa-panjang|terkompresi] [jenis konten]
+kode_badan() {
+  local -a kirim=(--data-binary @-)
+  [[ ${3:-} != tanpa-panjang ]] || kirim=(-T -)
+  [[ ${3:-} != terkompresi ]] || kirim=(-H 'Content-Encoding: gzip' --data-binary @-)
+  head -c "$2" /dev/zero | tr '\0' a |
+    curl -sS --noproxy '*' -m 15 -o /dev/null -w '%{http_code}' -X POST \
+      -H "Content-Type: ${4:-text/plain}" "${kirim[@]}" "$1" 2>/dev/null || true
+}
+
+badan_harus() {
+  local harapan=$1
+  shift
+  [[ $(kode_badan "$@") == "$harapan" ]]
+}
+
+# Header keamanan lengkap dan persis (tanpa includeSubDomains atau preload), tanpa
+# Server dan Via.
+header_aman() {
+  local kepala baris
+  kepala=$(curl -sS --noproxy '*' -m 15 -o /dev/null -D - "$1" 2>/dev/null |
+    tr -d '\r' | tr '[:upper:]' '[:lower:]') || return 1
+  for baris in 'strict-transport-security: max-age=31536000' 'x-content-type-options: nosniff' \
+    'x-frame-options: deny' 'referrer-policy: no-referrer'; do
+    grep -qxF "$baris" <<<"$kepala" || return 1
+  done
+  ! grep -qE '^(server|via):' <<<"$kepala"
+}
+
+# Nama host lain diputus tanpa jawaban. Permintaan pembanding memastikan 000 bukan
+# karena Caddy mati.
+host_asing_ditolak() {
+  local -a umum=(-sS --noproxy '*' -m 15 -o /dev/null -w '%{http_code}' --resolve "$1:443:127.0.0.1")
+  [[ $(curl "${umum[@]}" "https://$1/healthz" 2>/dev/null || true) == 200 ]] &&
+    [[ $(curl "${umum[@]}" -H 'Host: asing.invalid' "https://$1/healthz" 2>/dev/null || true) == 000 ]] &&
+    [[ $(curl "${umum[@]}" -H 'Host: asing.invalid' http://127.0.0.1/healthz 2>/dev/null || true) == 000 ]]
+}
+
+alih_https() {
+  [[ $(curl -sS --noproxy '*' -m 15 -o /dev/null -w '%{http_code} %{redirect_url}' \
+    "http://$1/webhook/uji" 2>/dev/null || true) == "308 https://$1/webhook/uji" ]]
+}
+
+log_akses_aman() {
+  local nama
+  for nama in "${LOG_HOST[@]}"; do
+    [[ $(stat -c '%U %a' "$LOG_AKSES/$nama.log" 2>/dev/null) == "root 600" ]] || return 1
+  done
+}
+
+# Mengirim satu permintaan bertanda acak (dijawab 403, tidak sampai ke n8n), lalu
+# memeriksa baris lognya: tercatat, tanpa nilai header rahasia maupun query, tanpa
+# X-Forwarded-For palsu, dan dikenali filter fail2ban kalau jawabannya 401. Baris log
+# tidak dicetak.
+jejak_log_aman() {
+  local domain=$1 berkas=$LOG_AKSES/$2.log tanda rahasia baris percobaan hasil
+  tanda=uji-log-$(openssl rand -hex 8)
+  rahasia=rahasia-$(openssl rand -hex 8)
+  curl -sS --noproxy '*' -m 15 -o /dev/null \
+    -H "Authorization: Bearer $rahasia" -H "Cookie: sesi=$rahasia" \
+    -H "X-FMS-Key: $rahasia" -H "X-FMS-Signature: $rahasia" \
+    -H 'X-Forwarded-For: 203.0.113.9' "https://$domain/$tanda?token=$rahasia" 2>/dev/null || return 1
+  for ((percobaan = 1; percobaan <= 10; percobaan++)); do
+    baris=$(grep -F "/$tanda" "$berkas" | tail -n 1 || true)
+    [[ -z $baris ]] || break
+    sleep 1
+  done
+  [[ -n $baris && $baris != *"$rahasia"* && $baris != *203.0.113.9* ]] || return 1
+  [[ $baris == *'"status":403'* ]] || return 1
+  hasil=$(fail2ban-regex "${baris/'"status":403'/'"status":401'}" \
+    /etc/fail2ban/filter.d/integrasi-web.conf 2>/dev/null) || return 1
+  [[ $hasil == *'1 matched'* ]]
+}
+
+# Keluaran "status" memuat IP yang diblokir, jadi tidak diteruskan.
+jail_aktif() { fail2ban-client status "$1" >/dev/null 2>&1; }
+
+jail_sesuai() {
+  [[ $(fail2ban-client get "$JAIL" maxretry 2>/dev/null) == 20 &&
+    $(fail2ban-client get "$JAIL" findtime 2>/dev/null) == 600 &&
+    $(fail2ban-client get "$JAIL" bantime 2>/dev/null) == 3600 ]]
+}
+
+jail_memantau() {
+  local daftar nama
+  daftar=$(fail2ban-client get "$JAIL" logpath 2>/dev/null) || return 1
+  for nama in "${LOG_HOST[@]}"; do
+    grep -qE "[[:space:]]$LOG_AKSES/$nama\.log$" <<<"$daftar" || return 1
+  done
+}
+
+# Memblokir sebentar 192.0.2.1 (alamat khusus dokumentasi, bukan milik siapa pun) untuk
+# membuktikan aturan drop 80 dan 443 benar-benar terpasang di prerouting.
+uji_blokir() {
+  local aturan="" percobaan
+  fail2ban-client set "$JAIL" banip 192.0.2.1 >/dev/null 2>&1 || return 1
+  for ((percobaan = 1; percobaan <= 10; percobaan++)); do
+    aturan=$(nft list table inet "f2b-$JAIL" 2>/dev/null || true)
+    [[ $aturan != *192.0.2.1* ]] || break
+    sleep 1
+  done
+  fail2ban-client set "$JAIL" unbanip 192.0.2.1 >/dev/null 2>&1 || return 1
+  [[ $aturan == *192.0.2.1* && $aturan == *"hook prerouting"* &&
+    $aturan == *"tcp dport { 80, 443 }"*" drop"* ]]
+}
+
 perintah_periksa() {
-  local instance layanan port domain versi
+  local instance layanan port domain versi url
   local -a kurang
   jumlah_gagal=0
   versi=$(git -C "$INFRA" rev-parse --short HEAD 2>/dev/null || echo "tidak diketahui")
@@ -463,13 +673,49 @@ perintah_periksa() {
     cek "$domain tanpa record AAAA (IPv6)" tanpa_aaaa "$domain"
     tunggu_https "https://$domain/healthz"
     cek "https://$domain/healthz = 200 dengan sertifikat sah" http_harus 200 "https://$domain/healthz"
+    cek "https://$domain/healthz/readiness = 200" http_harus 200 "https://$domain/healthz/readiness"
     cek "https://$domain/ = 403" http_harus 403 "https://$domain/"
     cek "https://$domain/rest/login = 403" http_harus 403 "https://$domain/rest/login"
+    cek "https://$domain/webhook-test/uji-deploy = 403" http_harus 403 "https://$domain/webhook-test/uji-deploy"
+    cek "https://$domain/webhook/uji%00 = 403" http_harus 403 "https://$domain/webhook/uji%00"
+    # n8n menjawab "/webhook/" tanpa nama dengan halaman editor.
+    cek "https://$domain/webhook/ = 403" http_harus 403 "https://$domain/webhook/"
     # Webhook yang belum ada dijawab 404 oleh n8n: bukti /webhook/* diteruskan.
     cek "https://$domain/webhook/uji-deploy sampai ke n8n (404)" http_harus 404 "https://$domain/webhook/uji-deploy"
+    # Kelebihan tanpa Content-Length tidak diperiksa di sini: untuk alamat yang belum
+    # terdaftar, n8n kadang sudah menjawab 404 sebelum batasnya terlampaui.
+    url="https://$domain/webhook/uji-deploy"
+    cek "$domain: badan 999999 byte diteruskan (404)" badan_harus 404 "$url" 999999
+    cek "$domain: badan 1000001 byte ditolak (413)" badan_harus 413 "$url" 1000001
+    cek "$domain: 999999 byte tanpa Content-Length diteruskan (404)" badan_harus 404 "$url" 999999 tanpa-panjang
+    cek "$domain: tanpa Content-Length, octet-stream ditolak (411)" \
+      badan_harus 411 "$url" 100 tanpa-panjang application/octet-stream
+    cek "$domain: tanpa Content-Length, multipart ditolak (411)" \
+      badan_harus 411 "$url" 100 tanpa-panjang 'multipart/form-data; boundary=x'
+    cek "$domain: badan terkompresi ditolak (415)" badan_harus 415 "$url" 100 terkompresi
+    cek "$domain: header keamanan pada 200" header_aman "https://$domain/healthz"
+    cek "$domain: header keamanan pada 403" header_aman "https://$domain/"
+    cek "$domain: nama host lain diputus tanpa jawaban" host_asing_ditolak "$domain"
+    cek "http://$domain dialihkan ke https" alih_https "$domain"
     { timeout 15 openssl s_client -connect "$domain:443" -servername "$domain" </dev/null 2>/dev/null |
       openssl x509 -noout -issuer -enddate 2>/dev/null; } || true
   done
+
+  judul "7. Log akses dan fail2ban"
+  cek "berkas log akses ada, milik root, mode 600" log_akses_aman
+  for instance in "${INSTANCES[@]}"; do
+    domain=$(nilai "$instance" N8N_DOMAIN)
+    cek "$domain: tercatat tanpa header rahasia, query, atau X-Forwarded-For palsu" \
+      jejak_log_aman "$domain" "${domain%%.*}"
+  done
+  cek "layanan fail2ban aktif" systemctl is-active --quiet fail2ban
+  cek "jail sshd tetap aktif" jail_aktif sshd
+  cek "jail $JAIL: 20 kali dalam 600 detik, blokir 3600 detik" jail_sesuai
+  cek "jail $JAIL memantau kedua berkas log" jail_memantau
+  cek "uji blokir: drop 80 dan 443 di prerouting terpasang, lalu dibuka lagi" uji_blokir
+  # Hanya jumlah. Daftar IP yang diblokir tidak dicetak.
+  fail2ban-client status "$JAIL" 2>/dev/null |
+    awk -F'\t' '/Total failed|Currently banned/ {sub(/^.*- /, "", $1); print "       " $1, $2}' || true
 
   if ((jumlah_gagal > 0)); then
     printf '\nHASIL: %d pemeriksaan GAGAL\n' "$jumlah_gagal"

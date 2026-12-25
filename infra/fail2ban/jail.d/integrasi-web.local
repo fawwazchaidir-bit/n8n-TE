@@ -1,0 +1,17 @@
+# Dipasang infra/scripts/deploy.sh (paket F0-4, keputusan D-14): 20 jawaban 401 dalam
+# 10 menit, IP diblokir 1 jam dari port 80 dan 443. SSH tidak ikut diblokir.
+[integrasi-web]
+enabled = true
+# Ditulis eksplisit: dengan "systemd", logpath diabaikan tanpa pesan galat.
+backend = auto
+logpath = /var/log/integrasi/caddy/n8n.log
+          /var/log/integrasi/caddy/n8n-staging.log
+logencoding = utf-8
+usedns = no
+maxretry = 20
+findtime = 10m
+bantime = 1h
+# Port yang dipublikasikan Docker tidak lewat INPUT, jadi paket diputus di prerouting.
+# Tabelnya harus sendiri: kalau berbagi tabel dengan jail sshd, aturannya jatuh ke hook
+# input dan tidak memblokir apa pun.
+action = nftables[type=multiport, port="80,443", protocol=tcp, table=f2b-integrasi-web, chain_hook=prerouting, chain_priority=-150, blocktype=drop]
