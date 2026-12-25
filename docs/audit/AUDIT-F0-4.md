@@ -24,7 +24,7 @@ Kesimpulan hanya berlaku untuk commit di atas.
 
 | Fokus | Hasil |
 | --- | --- |
-| Celah pencocokan path (huruf besar-kecil, slash ter-encode, `/webhook/../rest`) | Lolos. 38 bentuk alamat dicoba, tidak ada yang mencapai editor atau `/rest/*` |
+| Celah pencocokan path (huruf besar-kecil, slash ter-encode, `/webhook/../rest`) | Lolos. 40 bentuk alamat dicoba, tidak ada yang mencapai editor atau `/rest/*` |
 | Koneksi push editor tertutup dari luar | Lolos. Upgrade WebSocket ke `/rest/push` dijawab 403 |
 
 ## Pengujian auditor
