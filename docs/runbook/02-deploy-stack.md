@@ -2,7 +2,8 @@
 
 Untuk pemilik atau admin. Hasil akhirnya: dua instance n8n (produksi dan staging)
 berjalan di belakang Caddy, editor hanya bisa dibuka lewat SSH tunnel, dan akun owner
-keduanya memakai MFA.
+keduanya sudah dibuat. 2FA (MFA) untuk akun owner wajib paling lambat saat UAT
+(keputusan pemilik 25 Des 2026, `docs/KEPUTUSAN.md`).
 
 ## Susunan
 
@@ -24,7 +25,7 @@ yang masuk repo.
 - [ ] Password manager kantor siap menyimpan, terpisah untuk produksi dan staging:
       kunci enkripsi n8n, kunci induk integrasi, empat password Postgres, token runner,
       serta password dan kode pemulihan akun owner.
-- [ ] Aplikasi authenticator di HP (untuk MFA).
+- [ ] Aplikasi authenticator di HP (untuk 2FA; boleh menyusul, wajib saat UAT).
 - [ ] Browser Chrome, Edge, atau Firefox. Safari tidak bisa dipakai untuk editor lewat
       tunnel.
 
@@ -111,12 +112,16 @@ Ctrl-C.
 Pakai persis seperti di tabel, jangan ditukar. Kalau keduanya dibuka lewat `localhost`,
 login di satu instance mengeluarkan Anda dari instance lain.
 
-## 6. Buat akun owner dan aktifkan MFA
+## 6. Buat akun owner, lalu aktifkan 2FA
 
 Lakukan di kedua instance, dengan password yang berbeda.
 
 1. Buka alamatnya, isi email, nama, dan password di halaman pembuatan owner. Simpan
    password di password manager.
+
+Langkah 2 sampai 6 mengaktifkan 2FA. Boleh ditunda, tetapi wajib selesai saat UAT.
+Disarankan lebih awal bila kredensial asli sudah akan dimasukkan ke n8n.
+
 2. Buka `/settings/personal` (misalnya `http://localhost:5678/settings/personal`).
 3. Di bagian **Security**, pada **Two-factor authentication (2FA)**, klik **Enable 2FA**.
 4. Pindai kode QR dengan aplikasi authenticator, masukkan 6 angka, klik **Continue**.
@@ -132,7 +137,8 @@ Lakukan di kedua instance, dengan password yang berbeda.
 sudo bash /opt/n8n-TE/infra/scripts/deploy.sh periksa
 ```
 
-2. Tangkapan layar halaman yang meminta **Two-factor code** (satu per instance).
+2. Saat UAT, sesudah 2FA aktif: tangkapan layar halaman yang meminta **Two-factor code**
+   (satu per instance). Tidak diperlukan untuk merge F0-3.
 
 Keluaran `periksa` sudah menyamarkan alamat IP. Jangan menempel tangkapan layar yang
 menampilkan nama, email, atau isi workflow.

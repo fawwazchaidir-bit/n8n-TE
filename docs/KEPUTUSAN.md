@@ -143,6 +143,10 @@ Sisa sekitar 1,9 GB untuk sistem dan Gotenberg di fase B2, ditambah swap 4 GB.
   instruksi sudah sejalan dengan keputusan ini (M-1 ditutup).
 - 24 Des 2026: pemilik menyetujui A-03 dan A-08. Status di dokumen instruksi
   diperbarui oleh perencana.
+- 25 Des 2026: 2FA (MFA) akun owner n8n baru **wajib saat UAT**, bukan di F0-3, sehingga
+  bukti 2FA tidak menahan merge F0-3. Risiko selama ditunda dan saran auditor ada di
+  `docs/audit/AUDIT-F0-3.md`. Belum ditetapkan: kapan UAT berlangsung. Gate keluar Fase 0
+  di instruksi masih mensyaratkan akun owner ber-MFA.
 
 ## Versi
 
