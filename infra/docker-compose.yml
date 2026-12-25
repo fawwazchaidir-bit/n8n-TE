@@ -62,6 +62,15 @@ services:
       GENERIC_TIMEZONE: Asia/Jakarta
       TZ: Asia/Jakarta
       N8N_DIAGNOSTICS_ENABLED: "false"
+      # D-26: community packages, API publik, notifikasi, dan template dimatikan. API publik
+      # yang mati adalah akses lewat kunci API; /api/v1 masih melayani sesi login editor.
+      # Dari internet, /api/v1 sudah ditolak Caddy (hanya /webhook/* dan /healthz).
+      N8N_COMMUNITY_PACKAGES_ENABLED: "false"
+      N8N_PUBLIC_API_DISABLED: "true"
+      N8N_PUBLIC_API_SWAGGERUI_DISABLED: "true"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_WHATS_NEW_ENABLED: "false"
+      N8N_TEMPLATES_ENABLED: "false"
       EXECUTIONS_DATA_SAVE_ON_SUCCESS: none
       EXECUTIONS_DATA_SAVE_ON_ERROR: all
       EXECUTIONS_DATA_PRUNE: "true"

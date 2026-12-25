@@ -444,3 +444,18 @@ query yang macet karena salah tulis, bukan dari orang yang sengaja melepasnya. `
 naik` memasang ulang ketiganya, termasuk membuang setelan khusus database yang ditambahkan
 `integ_app`. Batas baru berlaku untuk koneksi yang dibuka sesudahnya.
 
+
+### Kunci induk dan fitur yang dimatikan (D-24, D-26): hasil uji
+
+Diuji di n8n 3.7.6.
+
+- D-24: sesudah kunci induk dicabut dari runner, Code node dan ekspresi tetap membacanya,
+  karena nilai `$env` dikirim dari proses n8n utama. Kunci itu tidak perlu dikembalikan.
+- D-26: `N8N_PUBLIC_API_DISABLED=true` mematikan akses lewat kunci API, **tidak** menutup
+  rute `/api/v1`. Rute itu masih melayani sesi login editor, termasuk menulis. Dari
+  internet rute itu ditolak Caddy (403), jadi hanya terjangkau lewat SSH tunnel.
+- n8n tetap memanggil `api.n8n.io/api/mcp-servers` sesudah start. Modulnya
+  (`mcp-registry`) bisa dimatikan lewat `N8N_DISABLED_MODULES`, tetapi itu di luar empat
+  butir D-26. Diajukan ke perencana di PR.
+- Saat membuat akun owner, editor bisa mengirim alamat email ke `api.n8n.io` kalau kotak
+  persetujuan dicentang. Akun owner di server sudah dibuat sejak F0-3.

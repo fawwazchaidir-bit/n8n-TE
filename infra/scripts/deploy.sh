@@ -451,6 +451,26 @@ migrasi_lengkap() {
     where berkas not in (select version from schema_migrations)"
 }
 
+# D-26, diperiksa dari jawaban n8n sendiri lewat port editor di server, tanpa login.
+# Yang terlihat tanpa login hanya community packages dan API publik; tiga lainnya
+# diperiksa dari environment container.
+fitur_n8n_dimatikan() {
+  local id lingkungan butir pengaturan port
+  id=$(id_container "$1" n8n)
+  [[ -n $id ]] || return 1
+  lingkungan=$(docker inspect -f '{{json .Config.Env}}' "$id") || return 1
+  for butir in COMMUNITY_PACKAGES_ENABLED=false PUBLIC_API_DISABLED=true \
+    PUBLIC_API_SWAGGERUI_DISABLED=true VERSION_NOTIFICATIONS_ENABLED=false \
+    VERSION_NOTIFICATIONS_WHATS_NEW_ENABLED=false TEMPLATES_ENABLED=false; do
+    [[ $lingkungan == *"\"N8N_$butir\""* ]] || return 1
+  done
+  port=$(nilai "$1" EDITOR_PORT)
+  pengaturan=$(curl -s --noproxy '*' --max-time 20 "http://127.0.0.1:$port/rest/settings") || return 1
+  [[ $pengaturan == *'"communityNodesEnabled":false'* ]] || return 1
+  [[ $(curl -s --noproxy '*' --max-time 20 -o /dev/null -w '%{http_code}' \
+    "http://127.0.0.1:$port/.well-known/oauth-protected-resource/api/v1") == 404 ]]
+}
+
 # Bedanya (nama tabel dan huruf hak) ditampilkan bila tidak sesuai.
 hak_tabel_sesuai() {
   local hasil
@@ -710,6 +730,8 @@ perintah_periksa() {
     cek "$instance: password, kunci enkripsi, dan token tidak ada di environment container" \
       env_bersih "$instance"
     cek "$instance: kunci enkripsi cocok dengan data n8n" kunci_enkripsi_cocok "$instance"
+    cek "$instance: community packages, API publik, notifikasi, dan template mati (D-26)" \
+      fitur_n8n_dimatikan "$instance"
     cek "$instance: n8n memakai kunci induk dari master.env" kunci_induk_cocok "$instance"
     cek "$instance: kunci induk hanya ada di container n8n (D-24)" \
       kunci_induk_hanya_di_n8n "$instance"
