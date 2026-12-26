@@ -93,7 +93,7 @@ Lalu jawab `y` untuk **Shared Drive** dan pilih "Backup Integrasi". Tutup dengan
 dibagikan (tanpa baris ini, backup masuk ke Drive milik akun server, bukan folder kamu):
 
 ```bash
-sudo sed -i '/^\[backup\]/a root_folder_id = <ID-FOLDER>' /etc/integrasi/rclone.conf
+sudo sed -i '/^root_folder_id/d; /^\[backup\]/a root_folder_id = <ID-FOLDER>' /etc/integrasi/rclone.conf
 ```
 
 Di pemantau uptime eksternal (runbook 05 langkah 1.6), buat **heartbeat** dengan batas
@@ -227,12 +227,17 @@ sudo install -d -m 700 /etc/integrasi /etc/integrasi/prod
 ```
 
 ```bash
-sudo bash -c 'umask 077; cd /etc/integrasi/prod; for f in db_admin_password db_n8n_password db_integ_owner_password db_integ_app_password n8n_encryption_key runners_auth_token; do read -rsp "Tempel $f lalu Enter: " v; echo; printf %s "$v" > "$f"; done; read -rsp "Tempel kunci induk (master.env, sesudah tanda =): " v; echo; printf "INTEGRATION_MASTER_KEY=%s\n" "$v" > master.env'
+sudo bash -c 'umask 077; cd /etc/integrasi/prod || exit 1
+minta() { v=; until [[ $v =~ ^[0-9a-f]{64}$ ]]; do read -rsp "Tempel $1 (64 karakter) lalu Enter: " v || exit 1; echo; done; }
+for f in db_admin_password db_n8n_password db_integ_owner_password db_integ_app_password n8n_encryption_key runners_auth_token; do minta "$f"; printf %s "$v" > "$f"; done
+minta "kunci induk (master.env, sesudah tanda =)"; printf "INTEGRATION_MASTER_KEY=%s\n" "$v" > master.env'
 ```
 
+   Perintah itu mengulang pertanyaan sampai isinya berbentuk benar.
 3. Lanjutkan runbook 02 dari langkah 2 (`deploy.sh rahasia` hanya membuat yang belum ada,
-   yaitu rahasia staging), termasuk token Telegram dan `deploy.sh naik`. **Jangan** simpan
-   ulang rahasia produksi ke password manager.
+   yaitu rahasia staging), termasuk token Telegram dan `deploy.sh naik`. Keluaran `rahasia`
+   **tidak boleh** memuat `Dibuat: /etc/integrasi/prod/`. **Jangan** simpan ulang rahasia
+   produksi ke password manager.
 4. Kirim dump dan manifest seperti di bagian 6 (tanpa `restore.sh`), lalu pastikan utuh:
 
 ```bash
@@ -275,8 +280,9 @@ eksekusi lama. Ekstrak ke volume `prod_n8n_data` saat n8n berhenti.
 | `tidak bisa dimulai` | `sudo bash /opt/n8n-TE/infra/scripts/backup.sh periksa` |
 | `gagal di langkah: unggah...` | Sama. Kalau pesannya `invalid_grant`, sambungkan ulang (di bawah tabel) |
 | `gagal di langkah: unggah susulan...` | Backup malam ini aman; ada set lama yang belum masuk Drive. Lihat log (baris terakhir tabel) |
+| `...; backup lama juga belum terunggah` | Bereskan langkah yang disebut lebih dulu, lalu jalankan `backup.sh` lagi |
 | `gagal di langkah: dump...` | Periksa disk (`df -h /`) dan container (runbook 05) |
-| `putaran sebelumnya masih berjalan` | `sudo pgrep -af "integrasi-backup|backup.sh"`; kalau macet lebih dari sehari, restart server |
+| `putaran sebelumnya masih berjalan` | `sudo pgrep -af backup`; kalau macet lebih dari sehari, restart server |
 | `heartbeat gagal` | Backup aman. Periksa URL dan layanan pemantau |
 | Pemantau eksternal: heartbeat hilang 26 jam | `sudo journalctl -t integrasi-backup -n 50 --no-pager` |
 

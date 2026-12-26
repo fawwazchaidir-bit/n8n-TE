@@ -223,16 +223,21 @@ unggah() {
   local dir=$1 env=$2 cap=$3 tujuan
   tujuan=$(gabung "$TUJUAN" "$env/${cap:0:4}/${cap:5:2}")
   # Nama unik bercap waktu dan --ignore-existing: unggahan lama tidak pernah ditimpa.
-  rc copy --ignore-existing --include "/${env}_${cap}_*" "$dir" "$tujuan" || return 1
-  rc check --one-way --include "/${env}_${cap}_*" "$dir" "$tujuan" || return 1
+  rc copy --ignore-existing --include "/${env}_${cap}_*" "$dir" "$tujuan" || return
+  rc check --one-way --include "/${env}_${cap}_*" "$dir" "$tujuan" || return
   : >"$(tanda "$dir" "$env" "$cap")"
 }
 
 # Set dari malam yang gagal diunggah disusulkan.
 susulkan() {
-  local dir=$1 env=$2 cap status=0
+  local dir=$1 env=$2 cap kode status=0
   for cap in $(daftar_cap "$dir" "$env"); do
-    [[ -e $(tanda "$dir" "$env" "$cap") ]] || unggah "$dir" "$env" "$cap" || status=1
+    [[ ! -e $(tanda "$dir" "$env" "$cap") ]] || continue
+    unggah "$dir" "$env" "$cap"
+    kode=$?
+    ((kode == 0)) || status=1
+    # 124: batas waktu habis. Set berikutnya akan macet juga, jangan menahan dump malam ini.
+    ((kode != 124)) || break
   done
   return "$status"
 }
@@ -278,14 +283,20 @@ detak() {
 }
 
 satu_instance() {
-  local instance=$1 env label cap dir kerja ukuran status=0
+  local instance=$1 env label cap dir kerja ukuran status=0 susulan=0
   env=$(nilai "$instance" INTEG_ENV)
   case $env in
     production) label=PRODUKSI ;;
     *) label=STAGING ;;
   esac
-  cap=$(date +%Y-%m-%dT%H%M%S)
   dir=$LOKAL/$env
+  # Sebelum dump baru, dan apa pun hasilnya nanti: backup lama yang belum sampai ke Drive
+  # tidak boleh menunggu, dan yang sudah sampai memberi ruang bila disk hampir penuh.
+  if [[ -d $dir ]]; then
+    susulkan "$dir" "$env" || susulan=1
+    rapikan_lokal "$dir" "$env"
+  fi
+  cap=$(date +%Y-%m-%dT%H%M%S)
   LANGKAH="menyiapkan folder"
   if install -d -m 700 "$LOKAL" "$dir" && kerja=$(mktemp -d "$dir/.kerja.XXXXXX"); then
     if backup_instance "$instance" "$cap" "$kerja"; then
@@ -307,12 +318,14 @@ satu_instance() {
     LANGKAH="mencatat hasil di database"
     catat "$instance" "$env" "$cap" "$ukuran" || status=1
   fi
-  if ((status == 0)); then
-    LANGKAH="unggah susulan backup yang dulu gagal"
-    susulkan "$dir" "$env" || status=1
-  fi
   # Juga saat gagal: yang dibuang hanya set yang sudah terbukti ada di Drive.
   [[ ! -d $dir ]] || rapikan_lokal "$dir" "$env"
+  if ((status == 0 && susulan != 0)); then
+    LANGKAH="unggah susulan backup yang dulu gagal"
+    status=1
+  elif ((susulan != 0)); then
+    LANGKAH="$LANGKAH; backup lama juga belum terunggah"
+  fi
   if ((status != 0)); then
     printf 'GAGAL: backup %s gagal di langkah: %s\n' "$env" "$LANGKAH" >&2
     kirim_alert "$label" "Backup gagal di langkah: $LANGKAH"

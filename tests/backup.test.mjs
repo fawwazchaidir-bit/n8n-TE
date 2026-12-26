@@ -69,6 +69,7 @@ while (($#)); do
 done
 ke() { echo "$D/drive/\${1#*:}"; }
 [[ ! -e $D/rclone-gagal ]] || { echo 'rclone: invalid_grant (tiruan)' >&2; exit 1; }
+[[ ! -e $D/rclone-macet || $perintah != copy ]] || exit 124
 case $perintah in
   mkdir) mkdir -p "$(ke "\${sisa[0]}")" ;;
   lsf) ls "$(ke "\${sisa[0]}")" ;;
@@ -258,6 +259,31 @@ test('susulan yang gagal: alert dan tanpa heartbeat, backup malam ini tetap terc
   assert.match(h.semua, /\[PRODUKSI\][\s\S]*unggah susulan backup yang dulu gagal \[BACKUP\]/);
   assert.equal(u.baca('detak'), '');
   assert.equal(u.baca('backup_log').trim().split('\n').length, 2);
+});
+
+test('backup lama tetap disusulkan walau dump malam ini gagal', (t) => {
+  const u = lingkungan(t);
+  mkdirSync(join(u.d, 'backup/production'), { recursive: true });
+  for (let i = 1; i <= 10; i++) u.tulis(`backup/production/production_2026-01-${String(i).padStart(2, '0')}T020000_manifest.txt`, `set ${i}`);
+  u.tulis('dump-gagal-pg-prod-n8n');
+  const h = u.backup();
+  assert.equal(h.kode, 1);
+  assert.match(h.semua, /\[PRODUKSI\][\s\S]*gagal di langkah: dump database n8n \[BACKUP\]/);
+  assert.equal(u.unggahan('production').length, 10, 'semua set lama sampai di Drive');
+  assert.equal(u.daftar('backup/production').filter((f) => !f.startsWith('.')).length, 7, 'ruang dibebaskan');
+});
+
+test('unggah yang kehabisan waktu menghentikan susulan, dump malam ini tetap dibuat', (t) => {
+  const u = lingkungan(t);
+  mkdirSync(join(u.d, 'backup/production'), { recursive: true });
+  for (let i = 1; i <= 3; i++) u.tulis(`backup/production/production_2026-01-0${i}T020000_manifest.txt`, `set ${i}`);
+  u.tulis('rclone-macet');
+  const h = u.backup();
+  assert.equal(h.kode, 1);
+  const salinProduksi = u.baca('rclone-panggilan').split('\n').filter((b) => b.includes(' copy ') && b.includes('/production/'));
+  assert.equal(salinProduksi.length, 2, 'satu susulan lalu berhenti, ditambah set malam ini');
+  assert.match(h.semua, /backup lama juga belum terunggah/);
+  assert.equal(u.daftar('backup/production').filter((f) => f.endsWith('_n8n.dump.age')).length, 1);
 });
 
 test('putaran sebelumnya masih berjalan: tidak ada dump, ada alert', (t) => {
