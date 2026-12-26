@@ -39,7 +39,7 @@ Runbook berada di `docs/runbook/` dan ditambahkan oleh paketnya masing-masing.
 | [`02-deploy-stack.md`](docs/runbook/02-deploy-stack.md) | F0-3 |
 | `03-backup-restore.md` | F0-8 |
 | `04-promosi-workflow.md` | F0-9 |
-| `05-insiden.md` | F0-7 |
+| [`05-insiden.md`](docs/runbook/05-insiden.md) | F0-7 |
 | [`06-workflow-staging.md`](docs/runbook/06-workflow-staging.md) | F0-6 |
 
 ## Pemeriksaan otomatis

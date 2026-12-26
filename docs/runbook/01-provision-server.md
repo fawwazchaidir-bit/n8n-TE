@@ -283,5 +283,6 @@ Jalankan sebagai root (konsol hPanel atau `sudo`). Hanya untuk pemulihan.
 - Port yang dipublikasikan Docker **melewati ufw**. Di F0-3 hanya Caddy yang boleh
   membuka port ke publik. Layanan lain tidak membuka port, atau hanya di `127.0.0.1`.
 - Penerusan port SSH tetap aktif karena editor n8n dibuka lewat SSH tunnel (D-04).
-- Menjalankan ulang `harden.sh` tidak memutakhirkan Docker. Cara memutakhirkannya ada
-  di [runbook 02](02-deploy-stack.md#memutakhirkan-docker-engine).
+- Versi Docker dikunci di `infra/docker-versi.txt` (D-29). Menjalankan ulang `harden.sh`
+  tidak memutakhirkannya. Cara memutakhirkannya ada di
+  [runbook 02](02-deploy-stack.md#memutakhirkan-docker-engine).
