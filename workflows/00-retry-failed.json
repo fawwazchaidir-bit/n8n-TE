@@ -78,7 +78,7 @@
       },
       "name": "Ulangi",
       "type": "n8n-nodes-base.executeWorkflow",
-      "typeVersion": 1.2,
+      "typeVersion": 1.3,
       "position": [
         660,
         0
@@ -91,7 +91,7 @@
         "operation": "executeQuery",
         "query": "select catat_selesai($1, $2, 'done') where $3 = 'sudah'",
         "options": {
-          "queryReplacement": "={{ [$json.event_id, '99-template-consumer', $json.hasil] }}"
+          "queryReplacement": "={{ [$json.event_id, $('Siapkan').item.json.consumer, $json.hasil] }}"
         }
       },
       "name": "Tutup yang sudah selesai",
@@ -141,7 +141,7 @@
       },
       "name": "Lapor rusak",
       "type": "n8n-nodes-base.executeWorkflow",
-      "typeVersion": 1.2,
+      "typeVersion": 1.3,
       "position": [
         1100,
         100

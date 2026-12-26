@@ -35,3 +35,9 @@ $$;
 
 revoke execute on function hapus_event_inbox_lama() from public;
 grant execute on function hapus_event_inbox_lama() to integ_app;
+
+-- D-43: fungsi di atas memilih baris lewat received_at. Selama integ_app boleh mengubah
+-- kolom itu, baris baru bisa "dituakan" lalu ikut terhapus. Hak UPDATE dipersempit ke
+-- kolom yang memang diubah workflow.
+revoke update on event_inbox from integ_app;
+grant update (status, dispatched_at, payload, payload_redacted_at) on event_inbox to integ_app;

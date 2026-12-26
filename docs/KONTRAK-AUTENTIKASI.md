@@ -19,8 +19,9 @@ kredensialnya.
 `<source>` adalah salah satu `web`, `lms`, `teone`, `finance`, `portal`, `test`, dan harus
 sama dengan `source` yang terdaftar pada kunci pengirim.
 
-**Tanpa query.** Permintaan dengan query apa pun dijawab 401: n8n tidak meneruskan query
-mentah ke workflow, jadi query tidak bisa diverifikasi.
+**Tanpa query.** Jangan menambahkan query. n8n tidak meneruskan query mentah ke workflow,
+jadi query tidak bisa diverifikasi: query yang terbaca n8n dijawab 401, dan bentuk kosong
+(misalnya `?` atau `?=1`) sudah dibuang n8n sebelum sampai ke workflow.
 
 ## Kredensial
 
@@ -41,11 +42,12 @@ rahasianya juga berbeda.
 | `X-FMS-Key` | Key ID |
 | `X-FMS-Timestamp` | Detik Unix saat ini, selisih dengan server paling banyak 300 detik |
 | `X-FMS-Nonce` | 16–64 karakter `[A-Za-z0-9_-]`, **baru untuk setiap permintaan** |
-| `X-FMS-Signature` | `hex(HMAC-SHA256(rahasia, string_kanonik))`, memakai seluruh string rahasia |
+| `X-FMS-Signature` | `hex(HMAC-SHA256(rahasia, string_kanonik))` huruf kecil, memakai seluruh string rahasia |
 | `Idempotency-Key` | Sama dengan `event_id` |
 | `Content-Type` | `application/json` (boleh dengan `; charset=utf-8`) |
 
-Setiap header dikirim sekali saja. Header yang terkirim dua kali dianggap tidak ada (401).
+Setiap header dikirim sekali saja. Header yang terkirim dua kali dianggap tidak ada:
+header `X-FMS-*` dijawab 401, `Idempotency-Key` dijawab 422.
 
 String kanonik (tujuh baris digabung `\n`, tanpa baris baru di akhir):
 
@@ -88,13 +90,15 @@ JSON UTF-8, paling besar 1.000.000 byte. Field di luar daftar ini ditolak (422).
 | --- | --- | --- |
 | `event_id` | Ya | ULID 26 karakter **huruf besar**, sama dengan `Idempotency-Key` |
 | `event_type` | Ya | Huruf kecil, `^[a-z]+(\.[a-z_]+)+$` |
-| `event_version` | Ya | Bilangan bulat ≥ 1 |
+| `event_version` | Ya | Bilangan bulat 1 sampai 2147483647 |
 | `source` | Ya | Sama dengan `<source>` di alamat |
-| `occurred_at` | Ya | ISO 8601 dengan offset, mis. `2027-01-15T09:30:00+07:00` |
+| `occurred_at` | Ya | `YYYY-MM-DDTHH:MM:SS`, boleh dengan pecahan detik, diakhiri `Z` atau `+HH:MM`/`-HH:MM`. Contoh `2027-01-15T09:30:00+07:00` |
 | `correlation` | Tidak | Objek |
 | `data` | Ya | Objek, boleh `{}` |
 
-Teks tidak boleh memuat karakter nol (`\u0000`) atau surrogate tunggal.
+Teks tidak boleh memuat karakter nol (`\u0000`) atau surrogate tunggal. Objek dan array
+paling dalam 32 tingkat, dihitung dari amplop sebagai tingkat 1. Angka harus bisa disimpan
+Postgres (`jsonb`).
 
 Contoh ada di [`samples/`](../samples/). Semua data contoh fiktif.
 
@@ -115,9 +119,8 @@ Contoh ada di [`samples/`](../samples/). Semua data contoh fiktif.
 Semua alasan 401 sengaja dijawab sama. **Anggap terkirim hanya bila jawabannya 202 `accepted`
 atau 200 `duplicate`**, lengkap dengan badannya.
 
-Badan yang mengaku `application/json` tetapi bukan JSON dijawab 422 oleh n8n sendiri, sebelum
-tanda tangan diperiksa, dengan bentuk jawaban n8n (`{"code":422,"message":...}`). Tidak ada
-yang tersimpan.
+n8n tidak mengurai badan sebelum tanda tangan diperiksa. Badan yang bukan JSON dan tanda
+tangannya salah dijawab 401; yang tanda tangannya benar dijawab 422.
 
 **Mengirim ulang:** pakai `event_id` dan badan yang sama, tetapi `timestamp`, `nonce`, dan
 tanda tangan **baru**. Jeda antarpercobaan dibuat bertambah. Kalau jawaban pertama hilang di

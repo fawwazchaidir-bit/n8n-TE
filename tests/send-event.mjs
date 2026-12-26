@@ -162,6 +162,22 @@ nilai('7c. badan bukan JSON', await kirim(susun(UJI, 'test', '{"event_id": rusak
 const digagalkan = amplop({ data: { pesan: 'konsumen sengaja digagalkan', simulasi_gagal: true } });
 nilai('8. konsumen sengaja digagalkan', await kirim(susun(UJI, 'test', digagalkan)), 202, '"accepted"');
 
+// Badan bersarang sangat dalam. Tanpa tanda tangan sah harus 401 tanpa membebani apa pun;
+// bertanda tangan sah harus 422, bukan diterima lalu memacetkan dispatcher.
+const dalam = (n) => '['.repeat(n) + ']'.repeat(n);
+const liar = susun(UJI, 'test', dalam(5000));
+liar.header['X-FMS-Signature'] = '0'.repeat(64);
+nilai('tambahan. JSON bersarang dalam, tanda tangan salah', await kirim(liar), 401);
+const sarang = amplop();
+const teksSarang = JSON.stringify(sarang).replace('"uji kirim"', dalam(5000));
+nilai('tambahan. JSON bersarang dalam, bertanda tangan', await kirim(susun(UJI, 'test', teksSarang,
+  { kunciIdempotensi: sarang.event_id })), 422);
+// Lolos pemeriksaan JavaScript tetapi ditolak jsonb: harus 422, bukan 500 yang diulang terus.
+const kecil = amplop();
+const teksKecil = JSON.stringify(kecil).replace('"uji kirim"', '1e-20000');
+nilai('tambahan. angka di luar jangkauan database', await kirim(susun(UJI, 'test', teksKecil,
+  { kunciIdempotensi: kecil.event_id })), 422);
+
 // D-39: badan separuh harus ditolak. Kasus terberat dulu: badan yang ditandatangani dua kali
 // panjang amplopnya (sisanya spasi), lalu hanya separuh yang sampai. Separuh itu amplop yang
 // sah seutuhnya, jadi hanya verifikasi tanda tangan atas badan mentah yang bisa menolaknya.
@@ -171,11 +187,11 @@ const terpotong = susun(UJI, 'test', utuh + ' '.repeat(utuh.length), { kunciIdem
 terpotong.badan = terpotong.badan.subarray(0, utuh.length);
 terpotong.header['Content-Length'] = String(terpotong.badan.length);
 nilai('D-39a. separuh badan, isinya masih amplop sah', await kirim(terpotong), 401);
-// Separuh yang JSON-nya rusak ditolak n8n sendiri (422) sebelum workflow berjalan.
+// Separuh yang JSON-nya rusak: n8n tidak mengurai badan, jadi ditolak tanda tangan.
 const rusakSeparuh = susun(UJI, 'test', amplop());
 rusakSeparuh.badan = rusakSeparuh.badan.subarray(0, Math.floor(rusakSeparuh.badan.length / 2));
 rusakSeparuh.header['Content-Length'] = String(rusakSeparuh.badan.length);
-nilai('D-39b. separuh badan, JSON rusak', await kirim(rusakSeparuh), [401, 422]);
+nilai('D-39b. separuh badan, JSON rusak', await kirim(rusakSeparuh), 401);
 // Sambungan putus: Content-Length menyatakan utuh, hanya separuh yang dikirim.
 // Tergantung jalurnya: 400 dari n8n, 499 atau 502 dari Caddy, atau sambungan diputus (0).
 nilai('D-39c. unggahan terputus di tengah', await kirimTerputus(susun(UJI, 'test', amplop())), [401, 0, 400, 499, 502]);

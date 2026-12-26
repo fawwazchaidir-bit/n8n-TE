@@ -146,6 +146,53 @@
           },
           "conditions": [
             {
+              "id": "653aa214-cca7-5a99-ab2b-0ef28f9ff4ca",
+              "leftValue": "={{ ['off', 'shadow', 'live'].includes($json.mode) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Mode terisi?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        0
+      ],
+      "id": "ee6aa9cd-c1aa-53e5-ac90-e3ac53f032ed"
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ 'config mode.' + $workflow.name + ' tidak ada atau bukan off, shadow, live' }}"
+      },
+      "name": "Mode belum diisi",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        320
+      ],
+      "id": "b20a4340-5134-551a-9c32-eec2ba2135d5"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
               "id": "0aba0e40-d983-542a-b34c-2a42cf22d271",
               "leftValue": "={{ ['live', 'shadow'].includes($json.mode) }}",
               "rightValue": "",
@@ -165,7 +212,7 @@
       "typeVersion": 2.2,
       "position": [
         880,
-        0
+        -160
       ],
       "id": "cdbc8330-3c48-5efb-8b68-848b5fa3db8c"
     },
@@ -444,7 +491,25 @@
       "main": [
         [
           {
+            "node": "Mode terisi?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mode terisi?": {
+      "main": [
+        [
+          {
             "node": "Konsumen aktif?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mode belum diisi",
             "type": "main",
             "index": 0
           }

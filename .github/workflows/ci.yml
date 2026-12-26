@@ -235,6 +235,8 @@ jobs:
           truncate config|permission denied for table
           create table uji(x int)|permission denied for schema
           insert into schema_migrations (version) values ('9999_uji')|permission denied for table
+          delete from event_inbox|permission denied for table
+          update event_inbox set received_at = now()|permission denied for table
           DAFTAR
 
           # Klaim idempotensi (D-12): klaim kedua atas event yang sama tidak mendapat baris.
@@ -254,9 +256,7 @@ jobs:
         run: |
           set -euo pipefail
           export PGHOST=localhost PGPORT=5432 PGDATABASE=integration
-          if [ -f tests/db-f06.sql ]; then
-            psql -X -v ON_ERROR_STOP=1 -U integ_app -q -f tests/db-f06.sql
-          fi
+          psql -X -v ON_ERROR_STOP=1 -U integ_app -q -f tests/db-f06.sql
 
       - name: Berkas migrasi jebakan ditolak (temuan m-1 audit F0-5)
         run: |

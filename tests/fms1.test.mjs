@@ -210,6 +210,15 @@ test('galat dilaporkan sekali: pustaka dan konsumen tanpa errorWorkflow, lainnya
   }
 });
 
+// Di bawah 1.3, mode "each" dengan keluaran galat membuang item gagal selain yang pertama.
+test('sub-workflow per item memakai executeWorkflow 1.3 ke atas', () => {
+  const perItem = Object.entries(workflow).flatMap(([kode, wf]) => wf.nodes
+    .filter((n) => n.type === 'n8n-nodes-base.executeWorkflow' && n.parameters.mode === 'each')
+    .map((n) => [`${kode} / ${n.name}`, n.typeVersion]));
+  assert.ok(perItem.length > 0);
+  for (const [nama, versi] of perItem) assert.ok(versi >= 1.3, nama);
+});
+
 test('enam router identik selain nama sumbernya', () => {
   const sumberRouter = ['web', 'lms', 'teone', 'finance', 'portal', 'test'];
   // webhookId wajib berbeda per webhook, jadi tidak ikut dibandingkan.
@@ -221,10 +230,14 @@ test('enam router identik selain nama sumbernya', () => {
   for (const source of sumberRouter) assert.equal(bentuk(source), acuan, source);
 });
 
-test('webhook router memakai badan mentah', () => {
+// Versi 1 dengan binaryData: n8n tidak mengurai badan sebelum workflow berjalan. Di versi lain
+// badan JSON bersarang dalam tanpa tanda tangan membuat router macet dan memicu alert, dan
+// ekspor ulang dari editor tidak boleh diam-diam menaikkan versinya.
+test('webhook router memakai badan mentah tanpa diurai n8n', () => {
   for (const source of ['web', 'lms', 'teone', 'finance', 'portal', 'test']) {
     const webhook = workflow[`00-router-${source}`].nodes.find((n) => n.type === 'n8n-nodes-base.webhook');
-    assert.equal(webhook.parameters.options.rawBody, true, source);
+    assert.equal(webhook.typeVersion, 1, source);
+    assert.deepEqual(webhook.parameters.options, { binaryData: true }, source);
     assert.equal(webhook.parameters.path, `in/${source}`);
     assert.equal(webhook.parameters.httpMethod, 'POST');
     assert.ok(webhook.webhookId, `${source}: webhookId`);

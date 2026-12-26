@@ -54,6 +54,7 @@ kunci*.txt
 *.sql
 !db/migrations/*.sql
 !infra/postgres/**/*.sql
+!tests/*.sql
 *.sqlite
 *.sqlite3
 *.bak

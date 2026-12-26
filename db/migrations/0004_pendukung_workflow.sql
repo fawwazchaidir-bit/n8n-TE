@@ -2,8 +2,10 @@
 -- berjalan dengan hak integ_app sendiri, dipakai supaya aturan retry, dedup alert, dan
 -- retensi bisa diuji di CI dan tidak tersebar di banyak node.
 
--- "Alert yang sama dalam 15 menit hanya dihitung, tidak dikirim ulang" (F0-6).
+-- "Alert yang sama dalam 15 menit hanya dihitung, tidak dikirim ulang" (F0-6). Alert yang
+-- gagal terkirim ditandai, supaya tidak meredam kejadian berikutnya.
 alter table alert_log add column suppressed_count int not null default 0;
+alter table alert_log add column delivery_failed_at timestamptz;
 
 insert into config (key, env, value, updated_by)
 select awal.key, lingkungan.env,
@@ -99,7 +101,9 @@ begin
   else
     status_baru := 'pending';
     jeda := (jadwal ->> (least(n, jsonb_array_length(jadwal)) - 1))::int;
-    berikutnya := now() + make_interval(mins => jeda);
+    -- Dibulatkan ke menit: tanpa ini baris jatuh tempo beberapa detik sesudah putaran 15
+    -- menitan yang seharusnya mengambilnya, lalu menunggu satu putaran lagi.
+    berikutnya := date_trunc('minute', now()) + make_interval(mins => jeda);
   end if;
 
   if baris.id is null then
@@ -117,6 +121,11 @@ begin
   update processed_events p set status = 'failed', processed_at = now()
   where p.event_id = p_event_id and p.consumer = p_consumer;
 
+  -- Percobaan berikutnya urusan 00-retry-failed. Tanpa ini 00-dispatcher bisa menjalankan
+  -- ulang event yang sama sebelum jadwalnya (mis. restart sebelum "Tandai dispatched").
+  update event_inbox e set status = 'dispatched', dispatched_at = now()
+  where e.event_id = p_event_id and e.status = 'received';
+
   return query select id_baris, n, status_baru;
 end
 $$;
@@ -130,6 +139,16 @@ as $$
 begin
   if p_status not in ('done', 'skipped') then
     raise exception 'status tidak dikenal: %', p_status;
+  end if;
+  -- Konsumen yang dimatikan di tengah putaran retry tidak menutup kegagalan yang masih
+  -- terbuka: barisnya menunggu sampai konsumen aktif lagi.
+  if p_status = 'skipped' and exists (select 1 from failed_events f
+      where f.event_id = p_event_id and f.consumer = p_consumer and f.status <> 'resolved') then
+    update processed_events p set status = 'failed', processed_at = now()
+    where p.event_id = p_event_id and p.consumer = p_consumer;
+    update failed_events f set status = 'pending', next_attempt_at = now()
+    where f.event_id = p_event_id and f.consumer = p_consumer and f.status = 'retrying';
+    return;
   end if;
   update processed_events p set status = p_status, processed_at = now()
   where p.event_id = p_event_id and p.consumer = p_consumer;
@@ -202,6 +221,7 @@ begin
   perform pg_advisory_xact_lock(hashtext('n8n-te:alert:' || p_fingerprint));
   select a.id into id_lama from alert_log a
   where a.fingerprint = p_fingerprint and a.sent_at > now() - make_interval(mins => jendela)
+    and a.delivery_failed_at is null
   order by a.sent_at desc limit 1;
 
   if id_lama is not null then
@@ -258,7 +278,8 @@ begin
 end
 $$;
 
--- 00-daily-summary: jumlah 24 jam terakhir per sumber, plus semua baris dead yang belum
+-- 00-daily-summary: jumlah 24 jam terakhir per sumber (kolom gagal juga menghitung baris
+-- yang masih menunggu retry, berapa pun umurnya), plus semua baris dead yang belum
 -- diselesaikan. Baris dead lama (D-47) dihitung terpisah. Sumber "sistem" = baris tanpa
 -- event (galat workflow).
 create function ringkasan_harian(p_env text)
@@ -272,7 +293,8 @@ as $$
     where e.received_at > now() - interval '24 hours' group by 1
   ), gagal as (
     select coalesce(e.source, 'sistem') as sumber,
-      count(*) filter (where f.created_at > now() - interval '24 hours') as baru,
+      count(*) filter (where f.created_at > now() - interval '24 hours'
+        or f.status in ('pending', 'retrying')) as baru,
       count(*) filter (where f.status = 'dead') as mati,
       count(*) filter (where f.status = 'dead'
         and f.created_at < now() - make_interval(days => angka_config('summary.dead_lama_days', p_env))) as mati_lama

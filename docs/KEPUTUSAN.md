@@ -500,7 +500,14 @@ perencana ada di PR.
   cocok, database hanya dibaca.
 - Nonce dicatat sesudah tanda tangan cocok, lewat `insert ... on conflict do nothing`. Dua
   permintaan kembar yang datang bersamaan: hanya satu yang lolos.
-- Query ditolak (401): n8n tidak meneruskan query mentah, jadi tidak bisa diverifikasi.
+- Query yang terbaca n8n ditolak (401): query mentah tidak diteruskan ke workflow, jadi tidak
+  bisa diverifikasi. Bentuk kosong (`?`, `?=1`) dibuang n8n dan tidak berpengaruh.
+- "Raw Body aktif" (F0-6) dipenuhi dengan node Webhook **versi 1** beropsi **Binary File**:
+  n8n tidak mengurai badan sama sekali, dan byte mentahnya sampai ke workflow. Di versi 2.3
+  dengan `rawBody`, n8n mengurai JSON lebih dulu, sehingga badan bersarang dalam sekitar
+  10 KB tanpa tanda tangan membuat router macet 60 detik, menulis `failed_events`, dan
+  mengirim alert (bertentangan dengan D-14). CI mengunci versi dan opsinya.
+- Amplop paling dalam 32 tingkat. Badan yang tidak bisa disimpan sebagai `jsonb` dijawab 422.
 - Mode `shadow` pada router diperlakukan sama dengan `live` (terima dan simpan). Perbedaan
   shadow dan live ada di konsumen.
 - Daftar IP klien (`allowed_ips`) memakai entri terakhir `X-Forwarded-For`, yaitu alamat yang
@@ -510,9 +517,19 @@ perencana ada di PR.
 
 ### Perilaku n8n 3.7.6 yang diuji dan memengaruhi rancangan
 
-- Badan `application/json` yang rusak dijawab 422 oleh n8n sebelum workflow berjalan. Karena
-  itu uji badan separuh (D-39) memakai separuh badan yang masih JSON sah: ditolak 401 oleh
-  tanda tangan.
+- Uji badan separuh (D-39) memakai dua bentuk: separuh yang masih JSON sah dan separuh yang
+  JSON-nya rusak. Keduanya ditolak 401 oleh tanda tangan.
+- `executeWorkflow` mode per item di bawah versi 1.3 membuang item gagal selain yang pertama.
+  Dispatcher dan retry memakai 1.3, dan CI memeriksanya.
+- Kegagalan mengirim ke Telegram dicoba ulang (3 kali, jeda 5 detik). Kalau tetap gagal,
+  alert ditandai `delivery_failed_at` (tidak meredam kejadian berikutnya) dan eksekusinya
+  tercatat gagal. Kalau Integration DB tidak bisa dihubungi, alert dari n8n tidak bisa
+  dikirim; itu ditangani `monitor.sh` di F0-7.
+- Konsumen yang gagal langsung diserahkan ke `00-retry-failed` (inbox `dispatched`), supaya
+  dispatcher tidak mengulangnya sebelum jadwal. Konsumen yang dimatikan di tengah putaran
+  retry tidak menutup barisnya; barisnya menunggu sampai aktif lagi. Di mode `shadow`, retry
+  menulis `shadow_log` lalu menutup baris, sama seperti event baru.
+- Waktu retry berikutnya dibulatkan ke menit, supaya tidak meleset satu putaran 15 menit.
 - Unggahan terputus dengan jenis konten selain JSON membuat eksekusi galat di node Webhook.
   `00-error-handler` mengabaikan galat di node itu: kalau tidak, siapa pun bisa menulis
   `failed_events` dan memicu alert tanpa tanda tangan (bertentangan dengan D-14).
@@ -540,5 +557,18 @@ Disimpan di tabel `config` (migrasi 0004), bisa diubah tanpa mengubah workflow:
 | `alert.dedupe_minutes` | 15 | Instruksi F0-6 |
 | `mode.99-template-consumer` | staging `live`, produksi `off` | Diperlukan uji F0-6; diajukan di PR |
 
-Di workflow: sewa 10 menit untuk baris yang sedang diulang (sama dengan klaim D-12), dan
-jadwal sesuai instruksi (2 menit, 15 menit, 03.00, 07.00 WIB).
+Di workflow dan migrasi (bukan di `config`):
+
+| Nilai | Dipakai untuk | Dasar |
+| --- | --- | --- |
+| 10 menit | Sewa baris yang sedang diulang | Sama dengan klaim D-12 |
+| 2 menit, 15 menit, 03.00, 07.00 WIB | Jadwal workflow sistem | Instruksi F0-6 |
+| 32 tingkat | Kedalaman amplop paling banyak | Baru, diajukan di PR |
+| 300 karakter | Panjang pesan galat di alert | Baru, diajukan di PR |
+| 100 dan 3500 karakter | Panjang jenis event dan seluruh alert (batas Telegram 4096) | Baru, diajukan di PR |
+| teks berkutip ≥ 25 karakter, deret angka ≥ 9 karakter | Disamarkan di alert (penyaring data pribadi) | Baru, diajukan di PR |
+| 3 percobaan, jeda 5 detik | Kirim ulang ke Telegram | Baru, diajukan di PR |
+
+Uji editor untuk D-46 (26 Des 2026, stack uji n8n 3.7.6 dengan `mcp-registry` mati): daftar
+workflow, halaman kredensial, kanvas router, dan pencarian node tampil normal; tidak ada
+galat halaman selain 401 sebelum login, dan `/rest/mcp-registry/servers` menjawab 404.

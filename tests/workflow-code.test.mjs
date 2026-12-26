@@ -96,6 +96,24 @@ test('amplop tidak sah dijawab 422', () => {
   assert.equal(periksa(SAH, { asal: { body_b64: bukanUtf8.toString('base64') } }).status, 422);
 });
 
+test('susunan bersarang dibatasi 32 tingkat', () => {
+  // Amplop = tingkat 1, data = tingkat 2; sisanya array bersarang di dalam data.
+  const bersarang = (tingkat) => JSON.stringify(SAH).replace('"data":{}',
+    `"data":{"x":${'['.repeat(tingkat - 2)}${']'.repeat(tingkat - 2)}}`);
+  assert.equal(periksa(bersarang(32)).simpan, true);
+  assert.equal(periksa(bersarang(33)).status, 422);
+  assert.equal(periksa(bersarang(5000)).status, 422);
+});
+
+test('badan yang ditolak jsonb dijawab 422, bukan diterima atau 500', () => {
+  const jawab = (baris) => jalankan('lib-router', 'Diterima', {
+    masuk: [baris], lain: { 'Periksa isi': { event_id: SAH.event_id } },
+  })[0];
+  assert.equal(jawab({ sah: false, baru: null }).status, 422);
+  assert.equal(jawab({ sah: true, baru: SAH.event_id }).status, 202);
+  assert.equal(jawab({ sah: true, baru: null }).status, 200);
+});
+
 // ---- 00-error-handler: alert tanpa data pribadi ----
 
 test('alert disaring dari email, nomor, dan nilai baris database', () => {
@@ -119,6 +137,20 @@ test('produksi tanpa label, dan sidik alert tidak bergantung pada ref atau perco
   })[0];
   assert.ok(susun('a', 'percobaan 1', 'production').teks.startsWith('GAGAL\n'));
   assert.equal(susun('a', 'percobaan 1', 'staging').fingerprint, susun('b', 'percobaan 2', 'staging').fingerprint);
+});
+
+test('alert yang sangat panjang dipotong di bawah batas Telegram', () => {
+  const [alert] = jalankan('00-error-handler', 'Susun alert', {
+    env: { INTEG_ENV: 'staging' },
+    masuk: [{ level: 'INFO', workflow: '00-dispatcher', event_type: `uji.${'a'.repeat(6000)}`, ref: 'x', pesan: '<' }],
+  });
+  assert.ok(alert.teks.length < 500);
+  const [ringkasan] = jalankan('00-error-handler', 'Susun alert', {
+    env: { INTEG_ENV: 'staging' },
+    masuk: [{ level: 'RINGKASAN', workflow: '00-daily-summary', pesan: '<'.repeat(6000) }],
+  });
+  // Batas Telegram dihitung sesudah entitas HTML diurai.
+  assert.equal(Array.from(ringkasan.teks.replace(/&(amp|lt|gt);/g, 'x')).length, 3500);
 });
 
 test('unggahan terputus di Webhook router tidak ditindaklanjuti; galat lain ya', () => {

@@ -49,8 +49,10 @@ keseragaman itu.
 | `99-template-consumer` | Dipanggil `00-dispatcher` (event `test.ping`) dan `00-retry-failed` | Integration DB | `live` di staging, `off` di produksi | `mode.99-template-consumer` = `off` (event dicatat `skipped`) |
 
 `99-template-consumer` adalah pola baku untuk konsumen baru: salin, ganti node "Pekerjaan",
-dan tambahkan barisnya di peta `event_type` pada `00-dispatcher`. Node pekerjaan harus
-melempar galat dengan pesan tanpa data pribadi.
+tambahkan barisnya di peta `event_type` pada `00-dispatcher`, dan isi baris
+`mode.<kode konsumen>` untuk kedua environment lewat migrasi baru. Tanpa baris itu (atau
+nilainya bukan `off`, `shadow`, `live`) konsumen berhenti dengan galat, supaya event tidak
+diam-diam dilewati. Node pekerjaan harus melempar galat dengan pesan tanpa data pribadi.
 
 ### Workflow sistem (selalu aktif, D-44)
 
@@ -64,13 +66,12 @@ melempar galat dengan pesan tanpa data pribadi.
 
 ### Pustaka
 
-| Workflow | Isi |
-| --- | --- |
-| `lib-router` | Urutan lengkap router: mode, tanda tangan, sumber, amplop, simpan |
-| `lib-fms1-verify` | Timestamp, klien aktif, IP, tanda tangan, nonce sekali pakai |
-| `lib-fms1-sign` | Menandatangani permintaan keluar (dipakai mulai fase B) |
-| `lib-normalize-phone` | `08xx` dan `+62` menjadi `62...`, 10–15 digit, selain itu `null` |
-| `lib-build-envelope` | Membentuk amplop event v1 dengan `event_id` ULID |
+Pustaka tidak punya mode. Mematikannya dilakukan dengan mematikan pemanggilnya.
 
-`lib-fms1-sign`, `lib-normalize-phone`, dan `lib-build-envelope` belum dipanggil siapa pun
-di Fase 0.
+| Workflow | Pemicu | Sistem yang dipanggil | Cara mematikan | Isi |
+| --- | --- | --- | --- | --- |
+| `lib-router` | Dipanggil keenam `00-router-*` | Integration DB, `lib-fms1-verify` | Matikan router pemanggilnya | Urutan lengkap router: mode, tanda tangan, sumber, amplop, simpan |
+| `lib-fms1-verify` | Dipanggil `lib-router` | Integration DB | Matikan router | Timestamp, klien aktif, IP, tanda tangan, nonce sekali pakai |
+| `lib-fms1-sign` | Belum dipanggil (fase B) | Tidak ada | Tidak perlu | Menandatangani permintaan keluar |
+| `lib-normalize-phone` | Belum dipanggil | Tidak ada | Tidak perlu | `08xx` dan `+62` menjadi `62...`, 10–15 digit, selain itu `null` |
+| `lib-build-envelope` | Belum dipanggil | Tidak ada | Tidak perlu | Membentuk amplop event v1 dengan `event_id` ULID |

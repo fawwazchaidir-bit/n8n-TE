@@ -35,6 +35,12 @@ sudo bash /opt/n8n-TE/infra/scripts/deploy.sh periksa
 `naik` menjalankan migrasi 0003 dan 0004 di kedua instance dan membuat ulang n8n, jadi
 webhook terputus sekitar satu sampai dua menit. Keluaran `periksa` aman ditempel ke PR.
 
+Sesudah `naik`, buka editor **produksi** (`http://localhost:5678`) dan **staging**
+(`http://127.0.0.1:5679`) lewat tunnel, lalu pastikan di keduanya: daftar workflow tampil,
+halaman **Credentials** tampil, dan **Create workflow** membuka kanvas kosong yang pencarian
+node-nya jalan. Ini uji editor untuk `mcp-registry` yang dimatikan (D-46). Kanvas kosong itu
+tidak perlu disimpan.
+
 Lalu masuk ke sesi shell yang memakai singkatan `dc` untuk staging. Semua perintah di bawah
 memakainya. Kalau terminalnya ditutup, jalankan lagi dua baris ini.
 
@@ -76,8 +82,10 @@ sudo cat /etc/integrasi/staging/db_integ_app_password; echo
 Simpan chat ID ke database:
 
 ```bash
-read -rp 'Chat ID: ' CHAT; echo "insert into config (key, env, value, updated_by) values ('alert.telegram_chat_id', 'staging', to_jsonb(:'chat'::text), 'pemilik') on conflict (key, env) do update set value = excluded.value, updated_at = now(), updated_by = 'pemilik';" | dc exec -T postgres psql -U integ_app -d integration -X -q -v ON_ERROR_STOP=1 -v chat="$CHAT"; unset CHAT
+read -rp 'Chat ID: ' CHAT; [ -n "$CHAT" ] && echo "insert into config (key, env, value, updated_by) values ('alert.telegram_chat_id', 'staging', to_jsonb(:'chat'::text), 'pemilik') on conflict (key, env) do update set value = excluded.value, updated_at = now(), updated_by = 'pemilik';" | dc exec -T postgres psql -U integ_app -d integration -X -q -v ON_ERROR_STOP=1 -v chat="$CHAT"; unset CHAT
 ```
+
+Kalau tidak ada yang diketik, perintah itu tidak menyimpan apa pun.
 
 ## 4. Pasang workflow di staging
 
@@ -137,21 +145,25 @@ Baris terakhir harus `HASIL: semua skenario sesuai`. Keluarannya aman ditempel k
 Kalau yang muncul galat sambungan (server tidak bisa menghubungi alamatnya sendiri), ganti
 alamat di ujung perintah dengan `http://127.0.0.1:5678`, dan sebutkan itu di PR.
 
-Jangan jalankan lewat alamat publik lebih dari 4 kali dalam 10 menit: tiap putaran
-menghasilkan 4 jawaban 401, dan 20 jawaban 401 membuat alamat pengirim diblokir 1 jam.
+Tiap putaran menghasilkan beberapa jawaban 401. Karena dikirim dari container di server
+sendiri, Caddy mencatatnya sebagai alamat gateway Docker yang diabaikan fail2ban, jadi uji
+ini tidak memblokir siapa pun. Blokir sesudah 20 jawaban 401 hanya berlaku untuk pengirim
+dari luar server; cara melihat dan membukanya ada di runbook 02 ("Melihat dan membuka
+blokir").
 
 Sampai di sini di grup Telegram ada alert `[STAGING] GAGAL` dari `99-template-consumer`.
 
 ### Gagal berulang sampai `dead`
 
-Di editor staging, buka workflow `00-retry-failed`, klik **Execute workflow** **empat kali**
-dengan jeda beberapa detik. Lalu:
+Di editor staging, buka workflow `00-retry-failed`, tunggu kanvas selesai dimuat, lalu klik
+tombol **Execute** di bawah kanvas **empat kali** dengan jeda sekitar 5 detik. Lalu:
 
 ```bash
 dc exec -T postgres psql -U integ_app -d integration -X -c "select id, consumer, status, attempts, left(error, 60) as error from failed_events order by id desc limit 3"
 ```
 
 Hasil yang benar: `dead` dengan `attempts` 5, dan di grup ada `[STAGING] PERLU TINDAKAN`.
+Kalau `attempts` masih di bawah 5 (ada klik yang tidak terdaftar), klik lagi sampai `dead`.
 
 ### Badan separuh (D-39)
 
@@ -176,7 +188,7 @@ Tandai baris uji sudah ditangani (tidak dihapus), supaya tidak muncul terus di r
 dc exec -T postgres psql -U integ_app -d integration -X -c "update failed_events set status = 'resolved', resolved_at = now(), resolved_by = 'pemilik', note = 'uji F0-6' where status = 'dead' and consumer = '99-template-consumer'"
 ```
 
-Terakhir, di editor staging jalankan `00-daily-summary` sekali (**Execute workflow**):
+Terakhir, di editor staging jalankan `00-daily-summary` sekali (tombol **Execute**):
 di grup harus muncul `[STAGING] RINGKASAN` berisi angka saja.
 
 ## Bukti untuk PR
@@ -185,7 +197,7 @@ di grup harus muncul `[STAGING] RINGKASAN` berisi angka saja.
 2. Hasil `17` dan `6` (bagian 4).
 3. Keluaran `send-event.mjs` dan tabel `failed_events` (bagian 6).
 4. Isi alert di grup, disalin sebagai teks (tanpa nama anggota grup).
-5. Satu kalimat: editor staging dan produksi terbuka normal (D-46).
+5. Satu kalimat: editor staging dan produksi terbuka normal (bagian 1, D-46).
 
 ## Mematikan dan membatalkan
 
@@ -201,6 +213,13 @@ Mematikan semua workflow staging (event berhenti diterima):
 dc exec -T n8n n8n unpublish:workflow --all
 ```
 
+n8n yang sedang berjalan baru menerapkannya sekitar 30 detik kemudian; sebelum itu event
+masih diterima. Tunggu, lalu periksa. Hasil yang benar: `0` dan `0`.
+
+```bash
+dc exec -T postgres psql -U postgres -d n8n -X -At -c 'select count(*) from workflow_entity where active' -c 'select count(*) from webhook_entity'
+```
+
 Membatalkan F0-6: **matikan semua workflow dulu** (perintah di atas), baru kembali ke commit
 sebelumnya (tercatat di baris pertama keluaran `periksa` F0-5) dan jalankan `naik`:
 
@@ -212,8 +231,10 @@ sudo git -C /opt/n8n-TE checkout --detach <COMMIT-SEBELUMNYA>
 sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik
 ```
 
-Migrasi 0003 dan 0004 dibiarkan: isinya hanya menambah kolom dan fungsi, serta menghapus
-baris `mode` workflow sistem yang memang tidak dipakai. Data tidak dihapus.
+Migrasi 0003 dan 0004 dibiarkan: isinya menambah kolom dan fungsi, mempersempit hak
+`UPDATE` di `event_inbox`, serta menghapus baris `mode` workflow sistem yang memang tidak
+dipakai. Data tidak dihapus. Di commit lama, `naik` mencetak `PERHATIAN: tercatat di database
+tetapi berkasnya tidak ada` untuk 0003 dan 0004; itu yang diharapkan.
 
 ## Kalau bermasalah
 
@@ -223,5 +244,13 @@ baris `mode` workflow sistem yang memang tidak dipakai. Data tidak dihapus.
 | Router menjawab 500 | Editor, tab **Executions** workflow router. Biasanya password `integ_app` salah |
 | Alert tidak masuk | `alert.telegram_chat_id` terisi? Bot masih anggota grup? Lihat eksekusi `00-error-handler` |
 | Alert yang sama tidak terkirim lagi | Memang begitu: kejadian sama dalam 15 menit hanya dihitung |
+| Alert `alert gagal dikirim ke Telegram` | Telegram tidak bisa dihubungi atau token salah. Kejadian berikutnya tetap dikirim |
+| Ringkasan menghitung `sistem: dead` | Galat workflow yang belum ditandai selesai. Sesudah diperbaiki, jalankan perintah di bawah |
 | 403 di semua permintaan uji | Klien tanpa scope `events:write`, atau key ID tertukar |
 | 503 | `mode.00-router-test` staging bukan `live` |
+
+Menandai galat workflow sudah ditangani (tidak dihapus):
+
+```bash
+dc exec -T postgres psql -U integ_app -d integration -X -c "update failed_events set status = 'resolved', resolved_at = now(), resolved_by = 'pemilik', note = 'galat workflow ditangani' where status = 'dead' and event_id is null"
+```
