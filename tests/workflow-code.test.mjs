@@ -103,6 +103,31 @@ test('susunan bersarang dibatasi 32 tingkat', () => {
   assert.equal(periksa(bersarang(32)).simpan, true);
   assert.equal(periksa(bersarang(33)).status, 422);
   assert.equal(periksa(bersarang(5000)).status, 422);
+  // Nilai yang tertimpa kunci ganda tidak ada di hasil JSON.parse, tetapi tetap diurai Postgres.
+  const tertimpa = bersarang(5000).replace('}}', '},"data":{}}');
+  assert.deepEqual(JSON.parse(tertimpa).data, {});
+  assert.equal(periksa(tertimpa).status, 422);
+  // Kurung di dalam string tidak dihitung, termasuk sesudah tanda kutip yang di-escape.
+  assert.equal(periksa({ ...SAH, data: { x: `"\\${'['.repeat(100)}{` } }).simpan, true);
+});
+
+test('angka berpangkat dibatasi, karena jsonb mengembangkannya penuh', () => {
+  const dengan = (x) => JSON.stringify(SAH).replace('"data":{}', `"data":{"x":${x}}`);
+  for (const x of ['1e30', '-1.5E-30', '2.5e+7', '1e0000000030', '"1e-99999"', 'true', 'false', 'null']) {
+    assert.equal(periksa(dengan(x)).simpan, true, x);
+  }
+  for (const x of ['1e31', '1E-31', '1e-16000', '0e+999', '[1e-400]', '{"y":1.0e-20000}']) {
+    assert.equal(periksa(dengan(x)).status, 422, x);
+  }
+  // Juga bila tertimpa kunci ganda.
+  assert.equal(periksa(dengan('1e-16000').replace('}}', '},"data":{}}')).status, 422);
+});
+
+test('pemeriksaan teks mentah tetap cepat pada badan 1 MB penuh tanda kutip', () => {
+  const badan = { ...SAH, data: { x: '"\\'.repeat(120000), y: Array(50000).fill('a') } };
+  const mulai = performance.now();
+  assert.equal(periksa(badan).simpan, true);
+  assert.ok(performance.now() - mulai < 5000);
 });
 
 test('badan yang ditolak jsonb dijawab 422, bukan diterima atau 500', () => {
@@ -160,6 +185,15 @@ test('unggahan terputus di Webhook router tidak ditindaklanjuti; galat lain ya',
   assert.deepEqual(galat('00-router-web', 'Webhook'), []);
   assert.equal(galat('00-router-web', 'Proses')[0].catat, true);
   assert.equal(galat('00-dispatcher', 'Webhook').length, 1);
+});
+
+test('pemulihan sesudah n8n mati tidak menulis apa pun untuk router, tetapi ya untuk yang lain', () => {
+  const galat = (wf) => jalankan('00-error-handler', 'Dari galat', {
+    masuk: [{ workflow: { name: wf }, execution: { id: '1', lastNodeExecuted: 'Proses',
+      error: { message: 'Workflow did not finish, possible out-of-memory issue' } } }],
+  });
+  assert.deepEqual(galat('00-router-test'), []);
+  assert.equal(galat('00-dispatcher')[0].catat, true);
 });
 
 // ---- pustaka ----

@@ -20,8 +20,9 @@ kredensialnya.
 sama dengan `source` yang terdaftar pada kunci pengirim.
 
 **Tanpa query.** Jangan menambahkan query. n8n tidak meneruskan query mentah ke workflow,
-jadi query tidak bisa diverifikasi: query yang terbaca n8n dijawab 401, dan bentuk kosong
-(misalnya `?` atau `?=1`) sudah dibuang n8n sebelum sampai ke workflow.
+jadi query tidak bisa diverifikasi: query yang terbaca n8n dijawab 401. Bentuk kosong
+(misalnya `?` atau `?=1`) dan sebagian nama (misalnya `__proto__`) sudah dibuang n8n sebelum
+sampai ke workflow.
 
 ## Kredensial
 
@@ -46,8 +47,8 @@ rahasianya juga berbeda.
 | `Idempotency-Key` | Sama dengan `event_id` |
 | `Content-Type` | `application/json` (boleh dengan `; charset=utf-8`) |
 
-Setiap header dikirim sekali saja. Header yang terkirim dua kali dianggap tidak ada:
-header `X-FMS-*` dijawab 401, `Idempotency-Key` dijawab 422.
+Setiap header dikirim sekali saja. Header `X-FMS-*` atau `Idempotency-Key` yang terkirim dua
+kali dianggap tidak ada: `X-FMS-*` dijawab 401, `Idempotency-Key` dijawab 422.
 
 String kanonik (tujuh baris digabung `\n`, tanpa baris baru di akhir):
 
@@ -97,8 +98,12 @@ JSON UTF-8, paling besar 1.000.000 byte. Field di luar daftar ini ditolak (422).
 | `data` | Ya | Objek, boleh `{}` |
 
 Teks tidak boleh memuat karakter nol (`\u0000`) atau surrogate tunggal. Objek dan array
-paling dalam 32 tingkat, dihitung dari amplop sebagai tingkat 1. Angka harus bisa disimpan
-Postgres (`jsonb`).
+paling dalam 32 tingkat, dihitung dari amplop sebagai tingkat 1, termasuk nilai milik nama
+yang ditulis ganda. Angka harus bisa disimpan Postgres (`jsonb`), dan angka berpangkat
+(misalnya `1e5`) pangkatnya paling besar 30, ke atas maupun ke bawah.
+
+**ID dan bilangan bulat di atas 9007199254740991 dikirim sebagai string.** Sebagai angka
+JSON, nilainya bisa dibulatkan diam-diam di konsumen dan retry.
 
 Contoh ada di [`samples/`](../samples/). Semua data contoh fiktif.
 
@@ -112,7 +117,8 @@ Contoh ada di [`samples/`](../samples/). Semua data contoh fiktif.
 | 403 | `source` kunci tidak sama dengan alamat, atau kunci tanpa scope `events:write` | Perbaiki konfigurasi |
 | 415 | `Content-Type` bukan `application/json` | Perbaiki cara kirim |
 | 422 | Amplop tidak sah, atau `Idempotency-Key` berbeda dengan `event_id` | Perbaiki isi. Jangan diulang apa adanya |
-| 503 | Router `source` itu sedang dimatikan | Kirim lagi nanti |
+| 404 | Router `source` itu belum dipasang, atau workflownya dimatikan di n8n | Kirim lagi nanti dengan `event_id` yang sama |
+| 503 | Router `source` itu sedang dimatikan lewat `config` | Kirim lagi nanti |
 | 411, 413, 415 | Aturan pintu masuk (lihat di bawah) | Perbaiki cara kirim |
 | 500, 502, 504, atau putus | Galat di sisi n8n atau jaringan | Kirim lagi nanti |
 
@@ -121,6 +127,9 @@ atau 200 `duplicate`**, lengkap dengan badannya.
 
 n8n tidak mengurai badan sebelum tanda tangan diperiksa. Badan yang bukan JSON dan tanda
 tangannya salah dijawab 401; yang tanda tangannya benar dijawab 422.
+
+**Saat ramai** permintaan diantre di n8n, jadi jawaban bisa lambat. Pasang batas waktu di
+pengirim dan kirim ulang; `event_id` yang sama membuatnya aman.
 
 **Mengirim ulang:** pakai `event_id` dan badan yang sama, tetapi `timestamp`, `nonce`, dan
 tanda tangan **baru**. Jeda antarpercobaan dibuat bertambah. Kalau jawaban pertama hilang di

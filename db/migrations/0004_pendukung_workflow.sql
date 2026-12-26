@@ -175,6 +175,7 @@ as $$
       and not exists (select 1 from config c
                       where c.key = 'mode.' || g.consumer and c.env = p_env and c.value = '"off"'::jsonb)
     order by g.next_attempt_at, g.id
+    limit 50
     for update skip locked
   ) as jatuh_tempo
   where f.id = jatuh_tempo.id

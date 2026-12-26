@@ -108,6 +108,17 @@ begin
 end
 $$;
 
+-- ambil_ulang mengambil paling banyak 50 baris per putaran.
+do $$
+begin
+  insert into failed_events (event_id, consumer, payload, status, next_attempt_at)
+  select 'UJI-BANYAK-' || n, 'uji-banyak', '{}', 'pending', now() - interval '1 minute'
+  from generate_series(1, 60) n;
+  assert (select count(*) = 50 from ambil_ulang('staging')), 'batas 50 per putaran';
+  assert (select count(*) = 10 from ambil_ulang('staging')), 'sisanya di putaran berikut';
+end
+$$;
+
 -- ambil_ulang melewati konsumen yang modenya off.
 do $$
 begin

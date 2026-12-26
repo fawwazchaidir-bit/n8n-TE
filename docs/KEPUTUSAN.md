@@ -507,7 +507,23 @@ perencana ada di PR.
   dengan `rawBody`, n8n mengurai JSON lebih dulu, sehingga badan bersarang dalam sekitar
   10 KB tanpa tanda tangan membuat router macet 60 detik, menulis `failed_events`, dan
   mengirim alert (bertentangan dengan D-14). CI mengunci versi dan opsinya.
-- Amplop paling dalam 32 tingkat. Badan yang tidak bisa disimpan sebagai `jsonb` dijawab 422.
+- Amplop paling dalam 32 tingkat dan pangkat angka paling besar 30. Keduanya diperiksa pada
+  teks mentah, karena teks itulah yang diurai Postgres: nilai milik nama ganda tidak ada di
+  hasil `JSON.parse`, dan angka seperti `1e-16000` menjadi 0 di JavaScript tetapi
+  dikembangkan `jsonb` menjadi 16 ribu karakter (dalam uji, satu event 540 KB berisi angka
+  semacam itu membuat Postgres kehabisan memori setiap putaran dispatcher). Badan yang tidak
+  bisa disimpan sebagai `jsonb` dijawab 422.
+- `N8N_CONCURRENCY_PRODUCTION_LIMIT` = 10 per instance. Tanpa batas, 120 permintaan 1 MB
+  atau 400 permintaan 2 KB serentak tanpa tanda tangan mematikan n8n staging (1 GB). Dengan
+  batas, kelebihannya antre sebelum badannya dibaca, semua dijawab 401, dan n8n tidak mati;
+  event sah ikut antre (sekitar 100 detik dalam uji itu, dengan CPU staging 0,5). Ini bukan
+  rate limit, yang tetap ditunda (D-14, D-40): banjir masih memperlambat event sah dan
+  memakai disk sampai data eksekusinya dihapus n8n.
+- Galat pemulihan crash (`did not finish`, `out-of-memory`) pada `00-router-*` diabaikan
+  `00-error-handler`: tidak diketahui apakah tanda tangannya sudah terbukti (D-14). Matinya
+  n8n sendiri baru ketahuan lewat `monitor.sh` (F0-7).
+- Dispatcher dan retry mengambil paling banyak 50 baris per putaran, supaya tumpukan event
+  tidak dimuat sekaligus ke memori.
 - Mode `shadow` pada router diperlakukan sama dengan `live` (terima dan simpan). Perbedaan
   shadow dan live ada di konsumen.
 - Daftar IP klien (`allowed_ips`) memakai entri terakhir `X-Forwarded-For`, yaitu alamat yang
@@ -530,7 +546,7 @@ perencana ada di PR.
   retry tidak menutup barisnya; barisnya menunggu sampai aktif lagi. Di mode `shadow`, retry
   menulis `shadow_log` lalu menutup baris, sama seperti event baru.
 - Waktu retry berikutnya dibulatkan ke menit, supaya tidak meleset satu putaran 15 menit.
-- Unggahan terputus dengan jenis konten selain JSON membuat eksekusi galat di node Webhook.
+- Unggahan terputus, apa pun jenis kontennya, membuat eksekusi galat di node Webhook.
   `00-error-handler` mengabaikan galat di node itu: kalau tidak, siapa pun bisa menulis
   `failed_events` dan memicu alert tanpa tanda tangan (bertentangan dengan D-14).
 - Referensi kredensial tanpa kunci `id` bisa terikat diam-diam ke kredensial lain yang
@@ -564,6 +580,9 @@ Di workflow dan migrasi (bukan di `config`):
 | 10 menit | Sewa baris yang sedang diulang | Sama dengan klaim D-12 |
 | 2 menit, 15 menit, 03.00, 07.00 WIB | Jadwal workflow sistem | Instruksi F0-6 |
 | 32 tingkat | Kedalaman amplop paling banyak | Baru, diajukan di PR |
+| pangkat 30 | Pangkat angka paling besar di amplop | Baru, diajukan di PR |
+| 10 eksekusi | Webhook dan jadwal serentak per instance (`N8N_CONCURRENCY`) | Baru, diajukan di PR |
+| 50 baris | Paling banyak per putaran dispatcher dan retry | Baru, diajukan di PR |
 | 300 karakter | Panjang pesan galat di alert | Baru, diajukan di PR |
 | 100 dan 3500 karakter | Panjang jenis event dan seluruh alert (batas Telegram 4096) | Baru, diajukan di PR |
 | teks berkutip ≥ 25 karakter, deret angka ≥ 9 karakter | Disamarkan di alert (penyaring data pribadi) | Baru, diajukan di PR |

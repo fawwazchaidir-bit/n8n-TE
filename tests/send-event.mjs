@@ -177,6 +177,16 @@ const kecil = amplop();
 const teksKecil = JSON.stringify(kecil).replace('"uji kirim"', '1e-20000');
 nilai('tambahan. angka di luar jangkauan database', await kirim(susun(UJI, 'test', teksKecil,
   { kunciIdempotensi: kecil.event_id })), 422);
+// Diterima jsonb, tetapi dikembangkan menjadi 16 ribu karakter per angka saat dibaca.
+const mekar = amplop();
+const teksMekar = JSON.stringify(mekar).replace('"uji kirim"', '1e-16000');
+nilai('tambahan. angka berpangkat besar', await kirim(susun(UJI, 'test', teksMekar,
+  { kunciIdempotensi: mekar.event_id })), 422);
+// Susunan dalam yang tertimpa kunci ganda: tidak ada di hasil JSON.parse, tetapi diurai Postgres.
+const ganda = amplop();
+const teksGanda = `${JSON.stringify(ganda).slice(0, -1)},"data":${dalam(20000)},"data":{}}`;
+nilai('tambahan. kunci ganda berisi susunan dalam', await kirim(susun(UJI, 'test', teksGanda,
+  { kunciIdempotensi: ganda.event_id })), 422);
 
 // D-39: badan separuh harus ditolak. Kasus terberat dulu: badan yang ditandatangani dua kali
 // panjang amplopnya (sisanya spasi), lalu hanya separuh yang sampai. Separuh itu amplop yang

@@ -30,7 +30,7 @@ readonly BERKAS_FAIL2BAN=(
 
 # Nilai dari shell tidak boleh menimpa berkas konfigurasi instance.
 unset INSTANCE INTEG_ENV N8N_DOMAIN EDITOR_PORT EDITOR_URL N8N_IMAGE RUNNERS_IMAGE POSTGRES_IMAGE \
-  N8N_CPUS N8N_MEMORY RUNNER_CPUS RUNNER_MEMORY POSTGRES_CPUS POSTGRES_MEMORY \
+  N8N_CPUS N8N_MEMORY N8N_CONCURRENCY RUNNER_CPUS RUNNER_MEMORY POSTGRES_CPUS POSTGRES_MEMORY \
   COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_PROFILES COMPOSE_ENV_FILES
 
 info() { printf '==> %s\n' "$*"; }
@@ -839,6 +839,8 @@ perintah_periksa() {
     cek "$instance: modul mcp-registry dimatikan (D-46)" mcp_registry_mati "$instance"
     cek "$instance: INTEG_ENV sama dengan berkas instance" \
       lingkungan_n8n_memuat "$instance" "INTEG_ENV=$(nilai "$instance" INTEG_ENV)"
+    cek "$instance: batas eksekusi serentak sama dengan berkas instance" \
+      lingkungan_n8n_memuat "$instance" "N8N_CONCURRENCY_PRODUCTION_LIMIT=$(nilai "$instance" N8N_CONCURRENCY)"
     cek "$instance: tidak ada baris mode untuk workflow sistem (D-44)" \
       hasilnya 0 sql_app "$instance" integration \
       "select count(*) from config where key ~ '^mode\.00-(error-handler|retry-failed|dispatcher|housekeeping|daily-summary)$'"

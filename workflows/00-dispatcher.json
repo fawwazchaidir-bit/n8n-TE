@@ -39,7 +39,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "select event_id, source, event_type, payload from event_inbox\nwhere status = 'received'\n  and case when $1 = '' then received_at < now() - interval '2 minutes' else event_id = $1 end\norder by received_at, event_id",
+        "query": "select event_id, source, event_type, payload from event_inbox\nwhere status = 'received'\n  and case when $1 = '' then received_at < now() - interval '2 minutes' else event_id = $1 end\norder by received_at, event_id\nlimit 50",
         "options": {
           "queryReplacement": "={{ [$json.event_id || ''] }}"
         }
