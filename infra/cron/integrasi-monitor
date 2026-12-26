@@ -1,0 +1,4 @@
+# Dikelola infra/scripts/deploy.sh (paket F0-7). Arti alert: docs/runbook/05-insiden.md.
+# Keluarannya masuk journal: journalctl -t integrasi-monitor
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+*/5 * * * * root bash /usr/local/sbin/integrasi-monitor 2>&1 | logger -t integrasi-monitor

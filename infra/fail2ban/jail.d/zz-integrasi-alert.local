@@ -1,0 +1,10 @@
+# Dipasang infra/scripts/deploy.sh (paket F0-7). Menambahkan alert ke kedua jail.
+# Nama berkas harus terurut sesudah integrasi.local dan integrasi-web.local, supaya
+# "known/action" sudah berisi action nftables milik masing-masing jail.
+[sshd]
+action = %(known/action)s
+         integrasi-alert
+
+[integrasi-web]
+action = %(known/action)s
+         integrasi-alert

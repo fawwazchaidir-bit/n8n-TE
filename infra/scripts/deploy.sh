@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Menjalankan stack n8n di server (paket F0-3), termasuk kontrol akses (paket F0-4) dan
-# Integration DB (paket F0-5).
+# Integration DB (paket F0-5), dan pemantauan server (paket F0-7).
 # Cara pakai lengkap: docs/runbook/02-deploy-stack.md
 #
 # Nilai rahasia tidak pernah dicetak. Keluaran "periksa" aman ditempel di PR (repo
@@ -26,7 +26,16 @@ readonly BERKAS_FAIL2BAN=(
   filter.d/integrasi-web.conf:/etc/fail2ban/filter.d/integrasi-web.conf
   jail.d/integrasi-web.local:/etc/fail2ban/jail.d/integrasi-web.local
   fail2ban.service.d/integrasi.conf:/etc/systemd/system/fail2ban.service.d/integrasi.conf
+  # F0-7. Berkas action harus ada sebelum jail yang memakainya.
+  action.d/integrasi-alert.conf:/etc/fail2ban/action.d/integrasi-alert.conf
+  jail.d/zz-integrasi-alert.local:/etc/fail2ban/jail.d/zz-integrasi-alert.local
 )
+
+# Pemantauan (F0-7). Cron dan fail2ban memanggil tautan tetap, yang menunjuk ke repo ini.
+readonly CRON_MONITOR=/etc/cron.d/integrasi-monitor
+readonly STATE_MONITOR=/var/lib/integrasi/monitor
+readonly TAUTAN_MONITOR=/usr/local/sbin/integrasi-monitor
+readonly TAUTAN_BLOKIR=/usr/local/sbin/integrasi-alert-blokir
 
 # Nilai dari shell tidak boleh menimpa berkas konfigurasi instance.
 unset INSTANCE INTEG_ENV N8N_DOMAIN EDITOR_PORT EDITOR_URL N8N_IMAGE RUNNERS_IMAGE POSTGRES_IMAGE \
@@ -275,6 +284,15 @@ pasang_jail() {
   gagal "Jail $JAIL tidak jalan, berkas fail2ban dikembalikan. Lihat: sudo tail -n 50 /var/log/fail2ban.log"
 }
 
+pasang_monitor() {
+  info "Memasang pemantauan server (cron tiap 5 menit)"
+  install -d -m 700 "$(dirname "$STATE_MONITOR")" "$STATE_MONITOR"
+  ln -sfn "$INFRA/scripts/monitor.sh" "$TAUTAN_MONITOR"
+  ln -sfn "$INFRA/scripts/alert-blokir.sh" "$TAUTAN_BLOKIR"
+  install -m 0644 "$INFRA/cron/integrasi-monitor" "$CRON_MONITOR"
+  systemctl enable --now cron >/dev/null 2>&1 || gagal "Layanan cron tidak bisa dijalankan."
+}
+
 naikkan_edge() {
   info "Menjalankan edge (Caddy)"
   siapkan_log_akses
@@ -303,6 +321,8 @@ perintah_naik() {
     command -v fail2ban-client >/dev/null ||
       gagal "fail2ban belum terpasang. Jalankan runbook 01 (harden.sh) dulu."
   fi
+  command -v cron >/dev/null ||
+    gagal "cron belum terpasang. Jalankan harden.sh dulu (runbook 05 langkah 1.2)."
   for instance in "${INSTANCES[@]}" edge; do
     stack "$instance" config --quiet || gagal "Konfigurasi compose $instance tidak sah."
   done
@@ -312,6 +332,7 @@ perintah_naik() {
     docker network inspect "edge_$instance" >/dev/null 2>&1 ||
       docker network create "edge_$instance" >/dev/null
   done
+  pasang_monitor
   case $bagian in
     semua)
       for instance in "${INSTANCES[@]}"; do naikkan_instance "$instance"; done
@@ -320,6 +341,8 @@ perintah_naik() {
     edge) naikkan_edge ;;
     *) naikkan_instance "$bagian" ;;
   esac
+  # Satu putaran langsung, supaya masalah yang sudah ada ketahuan tanpa menunggu cron.
+  bash "$TAUTAN_MONITOR" || info "monitor.sh melaporkan galat (lihat pemeriksaan di bawah)."
   case $bagian in
     staging | prod) perintah_periksa "$bagian" ;;
     *) perintah_periksa ;;
@@ -667,14 +690,43 @@ uji_blokir() {
     $aturan == *"tcp dport { 80, 443 }"*" drop"* ]]
 }
 
+# Cron benar-benar menjalankan monitor: putaran terakhir belum lewat 15 menit.
+monitor_baru() {
+  local terakhir=0
+  [[ -f $STATE_MONITOR/terakhir ]] || return 1
+  read -r terakhir <"$STATE_MONITOR/terakhir"
+  (($(date +%s) - terakhir <= 900))
+}
+
+diam() { "$@" >/dev/null 2>&1; }
+
+# Blokir uji di bagian 7 benar-benar sampai ke alert-blokir.sh lewat fail2ban dan systemd-run.
+alert_blokir_sampai() {
+  local percobaan
+  for ((percobaan = 1; percobaan <= 10; percobaan++)); do
+    [[ -f $STATE_MONITOR/blokir.uji ]] &&
+      (($(stat -c %Y "$STATE_MONITOR/blokir.uji") >= $1)) && return 0
+    sleep 1
+  done
+  return 1
+}
+
+# Jail memakai action alert di samping nftables (D-37).
+jail_beralert() {
+  local daftar
+  daftar=$(fail2ban-client get "$1" actions 2>/dev/null) || return 1
+  grep -qw integrasi-alert <<<"$daftar" && grep -qw nftables <<<"$daftar"
+}
+
 # perintah_periksa [instance]
 # Argumennya membatasi bagian 8 (pemeriksaan yang bergantung pada versi yang dipasang) ke
 # instance yang baru dinaikkan. Tanpa argumen, keduanya diperiksa.
 perintah_periksa() {
-  local instance layanan port domain versi url
+  local instance layanan port domain versi url mulai
   local -a kurang dinilai=("${INSTANCES[@]}")
   [[ -z ${1:-} ]] || dinilai=("$1")
   jumlah_gagal=0
+  mulai=$(date +%s)
   versi=$(git -C "$INFRA" rev-parse --short HEAD 2>/dev/null || echo "tidak diketahui")
   if [[ -n $(git -C "$INFRA" status --porcelain 2>/dev/null || true) ]]; then
     versi="$versi (ada perubahan lokal)"
@@ -848,6 +900,25 @@ perintah_periksa() {
       ditolak "permission denied for table event_inbox" \
       sql_app "$instance" integration "delete from event_inbox where false"
   done
+
+  judul "10. Paket F0-7: pemantauan"
+  cek "jadwal cron monitor.sh terpasang" cmp -s "$INFRA/cron/integrasi-monitor" "$CRON_MONITOR"
+  cek "layanan cron aktif" systemctl is-active --quiet cron
+  cek "tautan monitor menunjuk ke repo ini" \
+    hasilnya "$INFRA/scripts/monitor.sh" readlink -f "$TAUTAN_MONITOR"
+  cek "tautan alert blokir menunjuk ke repo ini" \
+    hasilnya "$INFRA/scripts/alert-blokir.sh" readlink -f "$TAUTAN_BLOKIR"
+  cek "token dan chat ID Telegram di server sah (mode 600, root)" \
+    diam bash "$INFRA/scripts/kirim-telegram.sh" periksa
+  cek "fail2ban: alert blokir terpasang di jail sshd (D-37)" jail_beralert sshd
+  cek "fail2ban: alert blokir terpasang di jail $JAIL (D-37)" jail_beralert "$JAIL"
+  if [[ -e $SECRETS_DIR/alert-blokir.mati ]]; then
+    printf 'CATATAN alert blokir sedang dimatikan (%s)\n' "$SECRETS_DIR/alert-blokir.mati"
+  else
+    cek "fail2ban: blokir uji sampai ke pengirim alert" alert_blokir_sampai "$mulai"
+  fi
+  cek "monitor.sh berjalan dalam 15 menit terakhir" monitor_baru
+  cek "monitor.sh bisa memeriksa tanpa galat (--cetak)" diam bash "$INFRA/scripts/monitor.sh" --cetak
 
   if ((jumlah_gagal > 0)); then
     printf '\nHASIL: %d pemeriksaan GAGAL\n' "$jumlah_gagal"
