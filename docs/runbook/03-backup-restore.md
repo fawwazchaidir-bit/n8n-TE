@@ -8,7 +8,7 @@ atau password ke chat, PR, atau issue.
 | Hal | Isinya |
 | --- | --- |
 | Kapan | Tiap hari 02.00 WIB, kedua instance |
-| Isi | Dump database `n8n` dan `integration`, arsip volume data n8n, dan manifest |
+| Isi | Dump database `n8n` dan `integration`, arsip volume data n8n **tanpa kunci enkripsinya**, dan manifest |
 | Enkripsi | `age`. Server hanya punya kunci **publik**, jadi tidak bisa membuka backup-nya sendiri |
 | Tujuan | Google Drive, folder `integrasi/<env>/YYYY/MM/` |
 | Retensi | 7 hari di server; di Drive 30 harian dan 12 bulanan |
@@ -16,6 +16,10 @@ atau password ke chat, PR, atau issue.
 | Sukses | Disebut di ringkasan harian 07.00, dan memanggil heartbeat (D-18) |
 
 Dump `n8n` dan `integration` diambil berurutan, bukan pada detik yang sama.
+
+Kunci enkripsi n8n **tidak ikut** backup (D-60): berkas `config` di volume, salinannya, dan
+berkas apa pun yang memuat kunci itu tidak diarsipkan. Satu-satunya cadangannya ada di
+password manager. Tanpa kunci itu, kredensial di backup tidak bisa dibuka.
 
 ## 1. Kunci backup (sekali, di komputer kamu)
 
@@ -51,14 +55,15 @@ Layar menampilkan `Public key: age1...`. Itu yang nanti ditempel di server.
 4. Di [console.cloud.google.com](https://console.cloud.google.com): buat project, aktifkan
    **Google Drive API**, isi layar persetujuan OAuth bertipe **Internal**, lalu buat
    **OAuth client ID** jenis **Desktop app**. Catat Client ID dan Client secret di password
-   manager.
+   manager. Project Google Cloud ini harus dibuat dengan akun Google Workspace kantor, bukan
+   Gmail pribadi.
 
 **Kalau paket Workspace tidak punya Shared drive** (jalur cadangan D-17):
 
 - Buat folder biasa `integrasi` di Drive kamu, bagikan ke akun khusus server sebagai
   **Editor**. Catat ID foldernya (bagian akhir alamatnya di browser).
-- Akun server lalu bisa menghapus backup, jadi aktifkan juga backup mingguan Hostinger
-  sebagai lapis terpisah.
+- Akun server lalu bisa menghapus backup. Jalur ini hanya boleh dipakai bila backup mingguan
+  Hostinger aktif dan sudah terbukti bisa dipakai (D-62).
 - Perbedaan langkahnya ditandai **[Tanpa Shared drive]** di bawah.
 
 ## 3. Server: rclone dan jadwal
@@ -271,7 +276,9 @@ ikut dalam backup. Itu yang diinginkan saat memulihkan produksi, tetapi periksa 
 **Executions** sesudahnya untuk kiriman yang terulang.
 
 Arsip volume (`..._volume.tar.gz.age`) hanya perlu kalau kamu butuh berkas lampiran
-eksekusi lama. Ekstrak ke volume `prod_n8n_data` saat n8n berhenti.
+eksekusi lama. Ekstrak ke volume `prod_n8n_data` saat n8n berhenti. Arsip itu tidak memuat
+`config`: n8n memakai kunci enkripsi yang kamu isi dari password manager di langkah 2, lalu
+membuat `config` sendiri. Jangan menulis atau menyalin `config` secara manual.
 
 ## 8. Alert [BACKUP]
 
@@ -282,6 +289,7 @@ eksekusi lama. Ekstrak ke volume `prod_n8n_data` saat n8n berhenti.
 | `gagal di langkah: unggah susulan...` | Backup malam ini aman; ada set lama yang belum masuk Drive. Lihat log (baris terakhir tabel) |
 | `...; backup lama juga belum terunggah` | Bereskan langkah yang disebut lebih dulu, lalu jalankan `backup.sh` lagi |
 | `gagal di langkah: dump...` | Periksa disk (`df -h /`) dan container (runbook 05) |
+| `gagal di langkah: arsip volume n8n` | Lihat log (baris terakhir tabel). Kalau tertulis `memuat config atau kunci enkripsi`, arsipnya ditahan: jalankan `backup.sh` sekali lagi, dan bila terulang laporkan ke developer |
 | `putaran sebelumnya masih berjalan` | `sudo pgrep -af backup`; kalau macet lebih dari sehari, restart server |
 | `heartbeat gagal` | Backup aman. Periksa URL dan layanan pemantau |
 | Pemantau eksternal: heartbeat hilang 26 jam | `sudo journalctl -t integrasi-backup -n 50 --no-pager` |
@@ -298,6 +306,9 @@ Selama unggah gagal, berkas menumpuk di `/var/backups/integrasi`: set yang belum
 Drive sengaja tidak dibuang.
 
 Sesudah diperbaiki, jalankan `sudo bash /opt/n8n-TE/infra/scripts/backup.sh`.
+
+Baris `PERHATIAN: ... memuat kunci enkripsi n8n` di log berarti ada salinan kunci di volume
+selain `config`. Berkas itu tidak ikut backup; hapus dari server.
 
 ## 9. Bukti
 

@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import vm from 'node:vm';
+import { gunzipSync } from 'node:zlib';
 
 const AKAR = resolve(import.meta.dirname, '..');
 const SKRIP = join(AKAR, 'infra/scripts');
@@ -102,6 +103,23 @@ fi
 printf '%s\\n' "$konfigurasi" >>"$D/detak"
 `;
 
+const KUNCI_N8N = 'ab'.repeat(32); // fiktif
+
+// Isi arsip volume yang benar-benar dibuat (stub age hanya menambah satu baris di depan).
+function bacaArsip(berkas) {
+  const tar = gunzipSync(readFileSync(berkas).subarray('AGE-TIRUAN\n'.length));
+  const daftar = spawnSync('tar', ['--quoting-style=literal', '-tf', '-'], { input: tar, encoding: 'utf8' });
+  assert.equal(daftar.status, 0, daftar.stderr);
+  return { tar, nama: daftar.stdout.split('\n').filter((n) => n && !n.endsWith('/')).sort() };
+}
+
+// tar tiruan yang membuang satu pengecualian, seolah-olah penyaringnya rusak.
+const tarTanpa = (pola) => `#!/usr/bin/env bash
+sisa=()
+for a; do [[ $a == ${pola} ]] || sisa+=("$a"); done
+exec /usr/bin/tar "\${sisa[@]}"
+`;
+
 function lingkungan(t) {
   const d = mkdtempSync(join(tmpdir(), 'backup-'));
   t.after(() => rmSync(d, { recursive: true, force: true }));
@@ -119,8 +137,10 @@ function lingkungan(t) {
   tulis('rahasia/telegram.env', `TELEGRAM_BOT_TOKEN=${TOKEN}\nTELEGRAM_CHAT_ID=-100123\n`);
   tulis('rahasia/rclone.conf', '[backup]\ntype = drive\n');
   tulis('rahasia/backup.env', `BACKUP_AGE_PUBLIK=${PUBLIK}\nBACKUP_TUJUAN=backup:integrasi\nBACKUP_HEARTBEAT_URL=https://pemantau.example/detak/uji\n`);
-  tulis('volume/staging_n8n_data/config', '{"uji":1}');
-  tulis('volume/prod_n8n_data/config', '{"uji":2}');
+  for (const [instance, nomor] of [['staging', 1], ['prod', 2]]) {
+    tulis(`rahasia/${instance}/n8n_encryption_key`, KUNCI_N8N);
+    tulis(`volume/${instance}_n8n_data/config`, `{"encryptionKey":"${KUNCI_N8N}","uji":${nomor}}`);
+  }
 
   const env = {
     PATH: `${join(d, 'bin')}:${process.env.PATH}`,
@@ -181,6 +201,65 @@ test('backup sukses: terenkripsi, manifest cocok, diunggah, dicatat, lalu heartb
   assert.match(u.baca('detak'), /^url = "https:\/\/pemantau\.example\/detak\/uji"\n$/);
   assert.match(u.baca('rclone-panggilan'), /copy --ignore-existing/);
   assert.doesNotMatch(u.baca('docker-panggilan'), /pg_dumpall|AGE-SECRET/);
+});
+
+test('arsip volume: config, salinannya, dan berkas berisi kunci enkripsi tidak ikut (D-60)', (t) => {
+  const u = lingkungan(t);
+  const volume = 'volume/staging_n8n_data';
+  mkdirSync(join(u.d, volume, 'storage/data biner'), { recursive: true });
+  // Yang tidak boleh ikut: salinan config, dan berkas apa pun yang memuat kunci.
+  u.tulis(`${volume}/config.bak`, `{"encryptionKey":"${KUNCI_N8N}"}`);
+  u.tulis(`${volume}/config.lama`, '{"encryptionKey":"kunci-lama-tiruan"}');
+  u.tulis(`${volume}/storage/salinan [1] *.txt`, `catatan\n${KUNCI_N8N}\n`);
+  u.tulis(`${volume}/storage/data biner/kunci.bin`, `\0\0${KUNCI_N8N}\0\0`);
+  // Yang harus tetap ikut.
+  u.tulis(`${volume}/n8nEventLog.log`, 'kejadian\n');
+  u.tulis(`${volume}/storage/data biner/lampiran-1`, 'isi lampiran');
+  u.tulis(`${volume}/storage/config-laporan.json`, '{}');
+  const h = u.backup();
+  assert.equal(h.kode, 0, h.keluar);
+  const arsip = (envNama) => {
+    const akar = join(u.d, 'drive/integrasi', envNama);
+    const [berkas] = readdirSync(akar, { recursive: true }).filter((f) => f.endsWith('_volume.tar.gz.age'));
+    return bacaArsip(join(akar, berkas));
+  };
+  const staging = arsip('staging');
+  assert.deepEqual(staging.nama, [
+    './n8nEventLog.log', './storage/config-laporan.json', './storage/data biner/lampiran-1',
+  ]);
+  assert.ok(!staging.tar.includes(KUNCI_N8N), 'kunci tidak ada di isi arsip');
+  assert.deepEqual(arsip('production').nama, []);
+  assert.match(h.keluar, /PERHATIAN: \.\/config\.bak di volume staging memuat kunci enkripsi/);
+  assert.doesNotMatch(h.keluar, /PERHATIAN: \.\/config di volume/);
+  assert.ok(!h.keluar.includes(KUNCI_N8N), 'kunci tidak dicetak');
+});
+
+test('arsip volume yang masih memuat config atau kunci ditahan: alert dan tidak diunggah', (t) => {
+  for (const [rusak, siapkan] of [
+    // Pencarian isi tidak jalan, ada salinan kunci dengan nama lain: tertangkap dari isi arsip.
+    ['--exclude-from=*', (u) => u.tulis('volume/staging_n8n_data/salinan.txt', KUNCI_N8N)],
+    // Pengecualian nama tidak jalan dan config tidak memuat kunci: tertangkap dari daftar nama.
+    ['--exclude=*', (u) => u.tulis('volume/staging_n8n_data/config', '{"uji":1}')],
+  ]) {
+    const u = lingkungan(t);
+    siapkan(u);
+    u.tulis('bin/tar', tarTanpa(rusak), 0o755);
+    const h = u.backup();
+    assert.equal(h.kode, 1, `${rusak}: ${h.keluar}`);
+    assert.match(h.semua, /\[STAGING\][\s\S]*Backup gagal di langkah: arsip volume n8n \[BACKUP\]/);
+    assert.match(h.keluar, /arsip volume staging memuat config atau kunci enkripsi/);
+    assert.ok(!existsSync(join(u.d, 'drive/integrasi/staging')), `${rusak}: tidak ada yang diunggah`);
+    assert.ok(!u.daftar('backup/staging').some((f) => f.endsWith('.age')), 'arsipnya dibuang');
+  }
+});
+
+test('arsip volume tidak dibuat bila kunci enkripsi tidak bisa dibaca', (t) => {
+  const u = lingkungan(t);
+  rmSync(join(u.d, 'rahasia/staging/n8n_encryption_key'));
+  const h = u.backup();
+  assert.equal(h.kode, 1);
+  assert.match(h.semua, /\[STAGING\][\s\S]*arsip volume n8n \[BACKUP\]/);
+  assert.ok(!existsSync(join(u.d, 'drive/integrasi/staging')));
 });
 
 test('tanpa Shared drive: tujuan "backup:" menaruh env/YYYY/MM langsung di akar remote', (t) => {

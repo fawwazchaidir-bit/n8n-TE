@@ -162,16 +162,43 @@ dump_db() {
   return "$status"
 }
 
-# Volume data n8n. tar keluar 1 bila ada berkas yang berubah saat dibaca (n8n tetap
-# berjalan); itu bukan kegagalan.
+# Volume data n8n, tanpa kunci enkripsinya (D-60): kunci itu hanya boleh ada di server aktif
+# dan di password manager. Yang dikecualikan: "config" dan salinannya di akar volume, serta
+# berkas apa pun yang memuat kunci itu. Arsip yang jadi diperiksa lagi (daftar namanya dan
+# isinya); kalau ternyata masih memuat, backup gagal dan arsipnya tidak diunggah.
+# tar keluar 1 bila ada berkas yang berubah saat dibaca (n8n tetap berjalan); itu bukan
+# kegagalan.
 arsip_volume() {
-  local instance=$1 hasil=$2 sha=$3 titik
+  local instance=$1 hasil=$2 sha=$3 kerja=$4 titik kunci pid temu=0 nama
   local -a kode
   titik=$(docker volume inspect -f '{{.Mountpoint}}' "${instance}_n8n_data") || return 1
   [[ -d $titik ]] || return 1
-  tar -C "$titik" -czf - . | enkripsi "$hasil" "$sha"
+  # Kunci dibaca ke variabel dan diteruskan lewat berkas semu, tidak pernah jadi argumen.
+  kunci=$(cat "$SECRETS/$instance/n8n_encryption_key") && [[ -n $kunci ]] || return 1
+  # Berkas sementara n8n bisa hilang di tengah pencarian; yang menentukan pemeriksaan di bawah.
+  (cd "$titik" && grep -rlsF -D skip -f <(printf '%s\n' "$kunci") .) >"$kerja/buang"
+  while IFS= read -r nama; do
+    [[ $nama == ./config ]] ||
+      printf 'PERHATIAN: %s di volume %s memuat kunci enkripsi n8n; tidak diarsipkan. Hapus.\n' \
+        "$nama" "$instance" >&2
+  done <"$kerja/buang"
+
+  mkfifo "$kerja/alir" || return 1
+  tr '\0' '\n' <"$kerja/alir" | grep -cF -f <(printf '%s\n' "$kunci") >/dev/null &
+  pid=$!
+  tar -C "$titik" --anchored --wildcards --no-wildcards-match-slash --exclude='./config*' \
+    --no-wildcards --exclude-from="$kerja/buang" \
+    --quoting-style=literal --index-file="$kerja/isi" -cvf - . |
+    tee "$kerja/alir" | gzip | enkripsi "$hasil" "$sha"
   kode=("${PIPESTATUS[@]}")
-  ((kode[0] <= 1 && kode[1] == 0))
+  wait "$pid" || temu=$?
+  rm -f "$kerja/alir"
+  ((kode[0] <= 1 && kode[1] == 0 && kode[2] == 0 && kode[3] == 0)) || return 1
+  # grep keluar 1 = kunci tidak ada di dalam arsip.
+  if ((temu != 1)) || [[ ! -s $kerja/isi ]] || grep -q '^\./config' "$kerja/isi"; then
+    printf 'GAGAL: arsip volume %s memuat config atau kunci enkripsi n8n (D-60).\n' "$instance" >&2
+    return 1
+  fi
 }
 
 # backup_instance <instance> <cap> <folder kerja>: semua berkas satu instance di folder kerja.
@@ -189,7 +216,8 @@ backup_instance() {
   dump_db "$pg" integration "$kerja/${env}_${cap}_integration.dump.age" "$kerja/integration.dump.sha" \
     "${TABEL_INTEGRATION[@]}" || return 1
   LANGKAH="arsip volume n8n"
-  arsip_volume "$instance" "$kerja/${env}_${cap}_volume.tar.gz.age" "$kerja/volume.tar.gz.sha" || return 1
+  arsip_volume "$instance" "$kerja/${env}_${cap}_volume.tar.gz.age" "$kerja/volume.tar.gz.sha" \
+    "$kerja" || return 1
 
   LANGKAH="menulis manifest"
   {
