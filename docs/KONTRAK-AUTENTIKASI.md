@@ -102,8 +102,9 @@ paling dalam 32 tingkat, dihitung dari amplop sebagai tingkat 1, termasuk nilai 
 yang ditulis ganda. Angka harus bisa disimpan Postgres (`jsonb`), dan angka berpangkat
 (misalnya `1e5`) pangkatnya paling besar 30, ke atas maupun ke bawah.
 
-**ID dan bilangan bulat di atas 9007199254740991 dikirim sebagai string.** Sebagai angka
-JSON, nilainya bisa dibulatkan diam-diam di konsumen dan retry.
+**ID, bilangan bulat di atas 9007199254740991, dan desimal dengan lebih dari 15 angka penting
+dikirim sebagai string.** Sebagai angka JSON, nilainya bisa dibulatkan diam-diam di konsumen
+dan retry.
 
 Contoh ada di [`samples/`](../samples/). Semua data contoh fiktif.
 

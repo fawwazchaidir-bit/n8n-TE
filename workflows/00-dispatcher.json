@@ -39,7 +39,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "select event_id, source, event_type from (\n  select event_id, source, event_type, received_at,\n         row_number() over (partition by event_type order by received_at, event_id) as urut\n  from event_inbox\n  where status = 'received'\n    and case when $1 = '' then received_at < now() - interval '2 minutes' else event_id = $1 end\n) antrean\nwhere urut <= 20\norder by received_at, event_id",
+        "query": "select event_id, source, event_type from (\n  select event_id, source, event_type, received_at,\n         row_number() over (partition by event_type\n           order by pernah_diklaim, received_at, event_id) as urut\n  from (\n    select event_id, source, event_type, received_at,\n      exists (select 1 from processed_events p where p.event_id = e.event_id) as pernah_diklaim\n    from event_inbox e\n    where status = 'received'\n      and case when $1 = '' then received_at < now() - interval '2 minutes' else event_id = $1 end\n  ) tertunda\n) antrean\nwhere urut <= 20\norder by received_at, event_id",
         "options": {
           "queryReplacement": "={{ [$json.event_id || ''] }}"
         }

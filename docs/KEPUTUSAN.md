@@ -515,8 +515,8 @@ perencana ada di PR.
   bisa disimpan sebagai `jsonb` dijawab 422.
 - `N8N_CONCURRENCY_PRODUCTION_LIMIT` = 10 per instance. Tanpa batas, 120 permintaan 1 MB
   atau 400 permintaan 2 KB serentak tanpa tanda tangan mematikan n8n staging (1 GB). Dengan
-  batas, kelebihannya antre sebelum badannya dibaca, semua dijawab 401, dan n8n tidak mati;
-  event sah ikut antre (sekitar 100 detik dalam uji itu, dengan CPU staging 0,5). Ini bukan
+  batas, hanya eksekusinya yang antre (badannya sudah dibaca dan disimpan ke disk), semua
+  dijawab 401, dan n8n tidak mati; event sah ikut antre (sekitar 100 detik dalam uji itu, dengan CPU staging 0,5). Ini bukan
   rate limit, yang tetap ditunda (D-14, D-40): banjir masih memperlambat event sah dan
   memakai disk sampai data eksekusinya dihapus n8n. Batas ini hanya berlaku untuk pemicu;
   sub-workflow tidak dibatasi. Uji 300 event sah 900 KB serentak di batas memori staging:
@@ -533,8 +533,9 @@ perencana ada di PR.
   badan sekaligus mematikan task runner (120 event 250 KB) atau n8n sendiri (20 badan 860 KB
   berisi banyak objek kecil) di setiap putaran, sehingga semuanya macet.
 - Dispatcher mengambil paling banyak 20 per jenis event per putaran, retry 20 baris. Kuota per
-  jenis membuat satu konsumen yang mati tidak menahan jenis lain. Event baru tetap diteruskan
-  saat itu juga; angka ini hanya membatasi laju menguras tumpukan.
+  jenis membuat satu konsumen yang mati tidak menahan jenis lain. Yang belum pernah diklaim
+  didahulukan, supaya event yang selalu gagal tidak menahan event sejenis yang lebih baru.
+  Event baru tetap diteruskan saat itu juga; angka ini hanya membatasi laju menguras tumpukan.
 - Mode `shadow` pada router diperlakukan sama dengan `live` (terima dan simpan). Perbedaan
   shadow dan live ada di konsumen.
 - Daftar IP klien (`allowed_ips`) memakai entri terakhir `X-Forwarded-For`, yaitu alamat yang
