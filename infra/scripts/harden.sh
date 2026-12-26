@@ -19,6 +19,7 @@ readonly PAKET_DOCKER=(docker-ce docker-ce-cli containerd.io docker-buildx-plugi
 
 SKRIP=$(readlink -f "${BASH_SOURCE[0]}")
 readonly SKRIP
+readonly VERSI_DOCKER=${SKRIP%/scripts/*}/docker-versi.txt
 
 info() { printf '==> %s\n' "$*"; }
 gagal() {
@@ -144,7 +145,7 @@ pasang_paket_dasar() {
   info "Memasang paket dasar"
   perbarui_daftar_paket
   apt_get install -y --no-upgrade openssh-server ufw fail2ban python3-systemd \
-    unattended-upgrades ca-certificates curl gnupg python3 tzdata
+    unattended-upgrades ca-certificates cron curl gnupg python3 tzdata openssl
 }
 
 atur_waktu() {
@@ -207,8 +208,10 @@ sidik_gpg() {
   printf '%s' "$hasil"
 }
 
-# Menggabungkan rotasi log ke daemon.json.
-atur_log_docker() {
+# Menggabungkan rotasi log dan alamat bawaan port (D-29) ke daemon.json. "ip" hanya berlaku
+# untuk bridge bawaan, "default-network-opts" untuk jaringan yang dibuat sesudahnya, jadi
+# keduanya dipasang. Port yang alamatnya ditulis eksplisit (Caddy 0.0.0.0) tidak terpengaruh.
+atur_daemon_docker() {
   local sementara status=0
   install -d -m 755 /etc/docker
   sementara=$(mktemp)
@@ -223,6 +226,13 @@ if os.path.exists(asal) and os.path.getsize(asal):
 baru = dict(lama)
 baru["log-driver"] = "json-file"
 baru["log-opts"] = {**lama.get("log-opts", {}), "max-size": "10m", "max-file": "5"}
+baru["ip"] = "127.0.0.1"
+jaringan = dict(lama.get("default-network-opts", {}))
+jaringan["bridge"] = {
+    **jaringan.get("bridge", {}),
+    "com.docker.network.bridge.host_binding_ipv4": "127.0.0.1",
+}
+baru["default-network-opts"] = jaringan
 if baru == lama:
     sys.exit(3)
 with open(sys.argv[1], "w") as f:
@@ -245,8 +255,16 @@ docker_belum_memuat_konfigurasi() {
   (($(stat -c %Y /etc/docker/daemon.json) > ${mulai#@}))
 }
 
+# Baris "paket=versi" lengkap untuk rilis Ubuntu server ini.
+versi_docker() {
+  local akhiran
+  akhiran=$(. /etc/os-release && printf '~ubuntu.%s~%s' "$VERSION_ID" "$VERSION_CODENAME")
+  sed -n "s/^[a-z].*=.*/&$akhiran/p" "$VERSI_DOCKER"
+}
+
 pasang_docker() {
-  local paket sementara nama_rilis arsitektur
+  local paket sementara nama_rilis arsitektur baris ada
+  local -a versi
   info "Docker Engine dan plugin Compose dari repositori resmi"
   for paket in docker.io docker-compose docker-compose-v2 docker-doc podman-docker containerd runc; do
     if terpasang "$paket"; then
@@ -275,15 +293,26 @@ Signed-By: $KUNCI_DOCKER
 EOF
 
   # Ditulis sebelum Docker dipasang supaya berlaku sejak pertama kali jalan.
-  atur_log_docker
+  atur_daemon_docker
 
   perbarui_daftar_paket
-  # --no-upgrade: menjalankan ulang skrip tidak boleh memutakhirkan Docker diam-diam.
-  apt_get install -y --no-upgrade "${PAKET_DOCKER[@]}"
+  mapfile -t versi < <(versi_docker)
+  ((${#versi[@]} == ${#PAKET_DOCKER[@]})) || gagal "$VERSI_DOCKER tidak memuat ${#PAKET_DOCKER[@]} paket."
+  # --no-upgrade: paket yang sudah terpasang tidak disentuh, jadi menjalankan ulang skrip
+  # tidak memutakhirkan Docker diam-diam. Yang belum ada dipasang dengan versi terkunci.
+  apt_get install -y --no-upgrade "${versi[@]}"
+  apt-mark hold "${PAKET_DOCKER[@]}" >/dev/null
+  for baris in "${versi[@]}"; do
+    ada=$(dpkg-query -W -f='${Version}' "${baris%%=*}")
+    [[ $ada == "${baris#*=}" ]] ||
+      info "PERHATIAN: ${baris%%=*} terpasang $ada, yang dikunci ${baris#*=}. Lihat runbook 02, Memutakhirkan Docker Engine."
+  done
   systemctl enable --now docker
 
   if docker_belum_memuat_konfigurasi; then
-    info "Pengaturan log berubah, Docker dimulai ulang (container ikut dimulai ulang)"
+    info "Pengaturan Docker berubah, Docker dimulai ulang (container ikut dimulai ulang)"
+    # Docker menolak restart sesudah tiga kali dalam semenit sampai hitungannya dibersihkan.
+    systemctl reset-failed docker.service docker.socket 2>/dev/null || true
     systemctl restart docker
   fi
 }

@@ -83,6 +83,10 @@ sudo bash -c 'for f in /etc/integrasi/{staging,prod}/*; do clear; echo "$f"; ech
 
 ## 4. Jalankan stack
 
+Sejak F0-7, token Telegram untuk alert server harus sudah disimpan sebelum `naik`
+([runbook 05](05-insiden.md) langkah 1.3), kalau tidak pemeriksaannya gagal di bagian
+pemantauan.
+
 ```bash
 sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik
 ```
@@ -422,19 +426,25 @@ Untuk developer, setiap kenaikan versi n8n:
 
 ### Memutakhirkan Docker Engine
 
-Docker tidak ikut pembaruan keamanan otomatis. Semua container dimulai ulang, jadi
-webhook terputus sebentar.
+Versi Docker dikunci (D-29): tercatat di `infra/docker-versi.txt` dan di-`hold`, jadi tidak
+ikut pembaruan apa pun. Versi baru masuk lewat PR yang mengubah berkas itu. Sesudah
+di-merge dan server memakai commit-nya, jalankan di jendela pemeliharaan (semua container
+dimulai ulang, webhook terputus sebentar):
 
 ```bash
 sudo apt-get update
 ```
 
 ```bash
-sudo apt-get install --only-upgrade docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo apt-get install --allow-change-held-packages $(. /etc/os-release && sed -n "s/^[a-z].*=.*/&~ubuntu.$VERSION_ID~$VERSION_CODENAME/p" /opt/n8n-TE/infra/docker-versi.txt)
 ```
 
 ```bash
-sudo bash /opt/n8n-TE/infra/scripts/deploy.sh periksa
+sudo apt-mark hold docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+```
+
+```bash
+sudo bash /opt/n8n-TE/infra/scripts/verify-host.sh && sudo bash /opt/n8n-TE/infra/scripts/deploy.sh periksa
 ```
 
 ### Menguji webhook dari editor

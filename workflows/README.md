@@ -19,6 +19,12 @@ Status aktif per environment ada di [`manifest.json`](manifest.json) (D-44, D-49
 Chat ID grup Telegram disimpan di tabel `config` (`alert.telegram_chat_id`), bukan di
 workflow.
 
+`Telegram Integrasi` dibuat di kedua instance (D-48: staging sejak F0-6, produksi di
+F0-7). Produksi baru memakainya setelah workflow dipasang di F0-9.
+
+Alert dari server (container, disk, RAM, sertifikat, database, fail2ban) **tidak** lewat
+n8n dan tidak memakai kredensial ini: lihat [runbook 05](../docs/runbook/05-insiden.md).
+
 ## Daftar
 
 Cara mengubah mode (ganti `staging`, kode, dan nilainya):
