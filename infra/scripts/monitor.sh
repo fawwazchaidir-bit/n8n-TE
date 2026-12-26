@@ -6,9 +6,9 @@
 #   sudo bash monitor.sh            satu putaran (dipakai cron)
 #   sudo bash monitor.sh --cetak    tampilkan pesan yang akan dikirim; tidak mengirim dan
 #                                   tidak mengubah catatan
-#   sudo bash monitor.sh --disk 1   uji dengan ambang sementara (juga --ram, --ram-menit,
-#                                   --hari-sertifikat): pesan berlabel [UJI], catatan asli
-#                                   tidak tersentuh
+#   sudo bash monitor.sh --disk 1   uji dengan ambang sementara (juga "--ram 1 --ram-menit 0"
+#                                   dan --hari-sertifikat): pesan berlabel [UJI], catatan
+#                                   asli tidak tersentuh
 #
 # Alert dikirim saat sebuah gangguan mulai, diulang tiap 6 jam selama masih ada, dan diikuti
 # pesan PULIH. Kalau Telegram tidak menerima, dicoba lagi di putaran berikutnya.
@@ -124,7 +124,7 @@ berjalan() {
 }
 
 periksa_disk() {
-  local jalur akar pakai titik sudah=" "
+  local jalur akar pakai titik batas sudah=" "
   akar=$(timeout 20 docker info -f '{{.DockerRootDir}}' 2>/dev/null) || akar=""
   for jalur in / "$akar"; do
     [[ -n $jalur && -d $jalur ]] || continue
@@ -137,7 +137,11 @@ periksa_disk() {
     fi
     [[ $sudah != *" $titik "* ]] || continue
     sudah+="$titik "
-    kondisi SERVER "disk.${titik//\//_}" $((pakai > AMBANG_DISK)) \
+    # Yang sedang dilaporkan baru pulih kalau sudah di bawah ambang, supaya pemakaian yang
+    # bergoyang di batas tidak mengirim ALERT dan PULIH bergantian.
+    batas=$AMBANG_DISK
+    [[ ! -f $STATE/k.disk.${titik//\//_} ]] || batas=$((AMBANG_DISK - 1))
+    kondisi SERVER "disk.${titik//\//_}" $((pakai > batas)) \
       "Disk $titik terpakai $pakai% (ambang $AMBANG_DISK%) [DISK]" \
       "Disk $titik terpakai $pakai%"
   done
@@ -196,13 +200,17 @@ pantau_restart() {
 }
 
 periksa_kontainer() {
-  local butir proyek layanan label nama id info status sehat kode oom ulang rincian
+  local butir proyek layanan label nama id info status sehat kode oom ulang rincian gagal_ps=0
   for butir in "${DAFTAR[@]}"; do
     read -r proyek layanan <<<"$butir"
     dipasang "$proyek" || continue
     label=$(label_dari "$proyek")
     nama="$proyek/$layanan"
-    id=$(id_kontainer "$proyek" "$layanan")
+    # "docker ps" yang gagal atau macet bukan berarti containernya tidak ada.
+    if ! id=$(id_kontainer "$proyek" "$layanan"); then
+      gagal_ps=1
+      continue
+    fi
     if [[ -z $id ]]; then
       kondisi "$label" "c.$proyek.$layanan" 1 "Container $nama tidak ada [CONTAINER]" \
         "Container $nama jalan lagi"
@@ -225,6 +233,8 @@ periksa_kontainer() {
       kondisi "$label" "c.$proyek.$layanan" 0 "" "Container $nama jalan dan sehat"
     fi
   done
+  kondisi SERVER dockerps "$gagal_ps" "Docker tidak bisa memberi daftar container [DOCKER]" \
+    "Docker memberi daftar container lagi"
 }
 
 periksa_sertifikat() {
@@ -507,6 +517,9 @@ main() {
   if ((CETAK == 0 && berubah == 0)); then
     # Dibaca "deploy.sh periksa" untuk memastikan cron benar-benar berjalan.
     simpan "$STATE/terakhir" "$SEKARANG"
+    # Kunci putaran dilepas dulu: saat blokir datang beruntun, pengirimnya bisa berjalan
+    # lama dan tidak boleh menahan putaran berikutnya.
+    exec 9>&-
     if [[ -f $INFRA/scripts/alert-blokir.sh ]]; then
       bash "$INFRA/scripts/alert-blokir.sh" kirim || gagal=1
     fi

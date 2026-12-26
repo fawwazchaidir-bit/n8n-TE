@@ -37,6 +37,9 @@ readonly STATE_MONITOR=/var/lib/integrasi/monitor
 readonly TAUTAN_MONITOR=/usr/local/sbin/integrasi-monitor
 readonly TAUTAN_BLOKIR=/usr/local/sbin/integrasi-alert-blokir
 
+# D-29: port tanpa alamat di jaringan edge hanya diikat ke loopback.
+readonly IKAT_BAWAAN=com.docker.network.bridge.host_binding_ipv4
+
 # Nilai dari shell tidak boleh menimpa berkas konfigurasi instance.
 unset INSTANCE INTEG_ENV N8N_DOMAIN EDITOR_PORT EDITOR_URL N8N_IMAGE RUNNERS_IMAGE POSTGRES_IMAGE \
   N8N_CPUS N8N_MEMORY N8N_CONCURRENCY RUNNER_CPUS RUNNER_MEMORY POSTGRES_CPUS POSTGRES_MEMORY \
@@ -293,6 +296,26 @@ pasang_monitor() {
   systemctl enable --now cron >/dev/null 2>&1 || gagal "Layanan cron tidak bisa dijalankan."
 }
 
+ikatan_edge_sesuai() {
+  [[ $(docker network inspect -f "{{index .Options \"$IKAT_BAWAAN\"}}" "edge_$1" 2>/dev/null) == 127.0.0.1 ]]
+}
+
+# Jaringan yang dibuat sebelum F0-7 tetap memakai alamat bawaan lama, juga sesudah
+# daemon.json diubah, jadi dibuat ulang sekali. Container yang menempel dihapus dulu (datanya
+# di volume, tidak ikut terhapus), lalu dibuat lagi oleh "naik".
+buat_ulang_jaringan_edge() {
+  local instance
+  for instance in "${INSTANCES[@]}"; do
+    docker network inspect "edge_$instance" >/dev/null 2>&1 || continue
+    ! ikatan_edge_sesuai "$instance" || continue
+    info "Membuat ulang jaringan edge_$instance (D-29). Caddy dan n8n $instance terputus sebentar."
+    stack edge rm -sf caddy
+    stack "$instance" rm -sf n8n
+    docker network rm "edge_$instance" >/dev/null ||
+      info "edge_$instance masih dipakai, dibiarkan. Periksa: docker network inspect edge_$instance"
+  done
+}
+
 naikkan_edge() {
   info "Menjalankan edge (Caddy)"
   siapkan_log_akses
@@ -328,9 +351,11 @@ perintah_naik() {
   done
   caddyfile_sah >/dev/null ||
     gagal "infra/caddy/Caddyfile tidak sah (pesan di atas). Tidak ada yang diubah."
+  # Hanya pada "naik" penuh: Caddy dan kedua n8n pasti dinyalakan lagi sesudahnya.
+  [[ $bagian != semua ]] || buat_ulang_jaringan_edge
   for instance in "${INSTANCES[@]}"; do
     docker network inspect "edge_$instance" >/dev/null 2>&1 ||
-      docker network create "edge_$instance" >/dev/null
+      docker network create -o "$IKAT_BAWAAN=127.0.0.1" "edge_$instance" >/dev/null
   done
   pasang_monitor
   case $bagian in
@@ -904,18 +929,32 @@ perintah_periksa() {
   judul "10. Paket F0-7: pemantauan"
   cek "jadwal cron monitor.sh terpasang" cmp -s "$INFRA/cron/integrasi-monitor" "$CRON_MONITOR"
   cek "layanan cron aktif" systemctl is-active --quiet cron
+  for instance in "${INSTANCES[@]}"; do
+    if ikatan_edge_sesuai "$instance" || [[ -z ${1:-} ]]; then
+      cek "jaringan edge_$instance: port tanpa alamat diikat ke 127.0.0.1 (D-29)" \
+        ikatan_edge_sesuai "$instance"
+    else
+      printf 'CATATAN jaringan edge_%s masih memakai bawaan lama; "deploy.sh naik" tanpa argumen membuatnya ulang\n' "$instance"
+    fi
+  done
   cek "tautan monitor menunjuk ke repo ini" \
     hasilnya "$INFRA/scripts/monitor.sh" readlink -f "$TAUTAN_MONITOR"
   cek "tautan alert blokir menunjuk ke repo ini" \
     hasilnya "$INFRA/scripts/alert-blokir.sh" readlink -f "$TAUTAN_BLOKIR"
-  cek "token dan chat ID Telegram di server sah (mode 600, root)" \
+  cek "token dan chat ID Telegram di server sah, mode 600 (isi: runbook 05 langkah 1.3)" \
     diam bash "$INFRA/scripts/kirim-telegram.sh" periksa
-  cek "fail2ban: alert blokir terpasang di jail sshd (D-37)" jail_beralert sshd
-  cek "fail2ban: alert blokir terpasang di jail $JAIL (D-37)" jail_beralert "$JAIL"
-  if [[ -e $SECRETS_DIR/alert-blokir.mati ]]; then
-    printf 'CATATAN alert blokir sedang dimatikan (%s)\n' "$SECRETS_DIR/alert-blokir.mati"
+  # "naik staging" atau "naik prod" tidak memasang jail, jadi di server yang belum pernah
+  # "naik" penuh sejak F0-7 hanya dicatat.
+  if [[ -n ${1:-} && ! -e /etc/fail2ban/jail.d/zz-integrasi-alert.local ]]; then
+    printf 'CATATAN alert blokir belum terpasang; dipasang oleh "deploy.sh naik" tanpa argumen\n'
   else
-    cek "fail2ban: blokir uji sampai ke pengirim alert" alert_blokir_sampai "$mulai"
+    cek "fail2ban: alert blokir terpasang di jail sshd (D-37)" jail_beralert sshd
+    cek "fail2ban: alert blokir terpasang di jail $JAIL (D-37)" jail_beralert "$JAIL"
+    if [[ -e $SECRETS_DIR/alert-blokir.mati ]]; then
+      printf 'CATATAN alert blokir sedang dimatikan (%s)\n' "$SECRETS_DIR/alert-blokir.mati"
+    else
+      cek "fail2ban: blokir uji sampai ke pengirim alert" alert_blokir_sampai "$mulai"
+    fi
   fi
   cek "monitor.sh berjalan dalam 15 menit terakhir" monitor_baru
   cek "monitor.sh bisa memeriksa tanpa galat (--cetak)" diam bash "$INFRA/scripts/monitor.sh" --cetak

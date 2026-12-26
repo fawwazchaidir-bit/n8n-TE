@@ -73,6 +73,9 @@ sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik
 satu putaran pemantauan, lalu memeriksa semuanya. Harus berakhir
 `HASIL: semua pemeriksaan lolos`.
 
+Pertama kali sejak F0-7, `naik` juga membuat ulang jaringan edge (D-29), jadi Caddy dan
+kedua n8n terputus sekitar satu menit. Pakai `naik` tanpa argumen.
+
 ### 1.5 Telegram di n8n produksi (D-48)
 
 Buka editor produksi lewat tunnel (`http://localhost:5678`), menu **Credentials**, buat
@@ -157,8 +160,25 @@ sudo docker ps -a --format 'table {{.Names}}\t{{.Status}}'
 dc logs --tail 100 n8n
 ```
 
-Menjalankan lagi (juga memeriksa): `sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik staging`.
-Untuk Caddy: `deploy.sh naik edge`.
+Menjalankan lagi (juga memeriksa), sesuai label di pesan.
+
+Staging:
+
+```bash
+sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik staging
+```
+
+Produksi:
+
+```bash
+sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik prod
+```
+
+Caddy (`edge/caddy`):
+
+```bash
+sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik edge
+```
 
 - `kehabisan memori`: container melewati batas RAM-nya. Lihat bagian [RAM].
 - Staging yang sengaja dihentikan (misalnya saat uji restore) memang memicu alert ini.
@@ -215,7 +235,7 @@ saring status galat.
 SSH: blokir bawaan fail2ban. Web (`integrasi-web`): 20 jawaban 401 dalam 10 menit, diblokir 1
 jam (D-14). Blokir SSH datang sering dari pemindai internet; tidak perlu tindakan.
 
-Alert hanya menulis sebagian alamat. Daftar lengkap (jangan disalin keluar server):
+Alert hanya menulis sebagian alamat, dan blokir web ditulis di atas blokir SSH. Daftar lengkap (jangan disalin keluar server):
 
 ```bash
 sudo fail2ban-client status integrasi-web
@@ -244,6 +264,26 @@ sudo systemctl status docker --no-pager; sudo journalctl -u docker -n 50 --no-pa
 sudo systemctl restart docker
 ```
 
+### Pemantau eksternal merah (D-18)
+
+Ini satu-satunya alert yang sampai saat seluruh server mati.
+
+1. Lihat apakah satu alamat yang merah atau keduanya.
+2. Coba masuk lewat SSH sebagai `ops`. Kalau tidak bisa, periksa status VPS di panel
+   penyedia; pakai konsol atau reboot dari sana, dan hubungi penyedia bila perlu.
+3. Kalau bisa masuk:
+
+```bash
+sudo docker ps -a --format 'table {{.Names}}\t{{.Status}}'
+```
+
+```bash
+sudo bash /opt/n8n-TE/infra/scripts/deploy.sh periksa
+```
+
+4. Ikuti [DOCKER], [CONTAINER], atau [DB] sesuai yang gagal. Kalau semua lolos, periksa
+   record DNS, `sudo ufw status`, dan log Caddy (lihat [SERTIFIKAT]).
+
 ## 4. Alert dari n8n
 
 | Kepala pesan | Arti | Langkah pertama |
@@ -257,7 +297,15 @@ Alert dari staging diawali `[STAGING]`.
 
 ## 5. Kalau tidak ada alert sama sekali
 
-Diam bisa berarti sehat, bisa juga pemantauan mati. `deploy.sh periksa` memeriksa keduanya.
+Diam bisa berarti sehat, bisa juga pemantauan mati. `deploy.sh periksa` memastikan cron
+jalan dan berkas Telegram terbaca, tetapi **tidak mengirim apa pun**. Untuk membuktikan
+pesannya sampai:
+
+```bash
+sudo bash /opt/n8n-TE/infra/scripts/kirim-telegram.sh uji
+```
+
+Grup harus menerima pesan `[SERVER] UJI alert dari server`.
 Pemeriksaan cepat:
 
 Kapan cron terakhir menjalankannya (harus kurang dari 15 menit yang lalu):
@@ -295,11 +343,11 @@ Gangguan lain yang sedang ada ikut terkirim di pesan uji itu.
    tangkap layar, lalu nyalakan lagi (menyusul pesan `PULIH`):
 
 ```bash
-dc stop n8n
+sudo docker compose --env-file /opt/n8n-TE/infra/instance/staging.conf -f /opt/n8n-TE/infra/docker-compose.yml stop n8n
 ```
 
 ```bash
-dc start n8n
+sudo docker compose --env-file /opt/n8n-TE/infra/instance/staging.conf -f /opt/n8n-TE/infra/docker-compose.yml start n8n
 ```
 
 4. Alert blokir fail2ban, memakai alamat contoh yang bukan milik siapa pun:
@@ -323,8 +371,8 @@ sudo rm /etc/cron.d/integrasi-monitor
 
 Menyalakannya lagi: `sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik`.
 
-Mematikan alert blokir (blokirnya sendiri tetap berjalan), misalnya saat pemindai membanjiri
-grup:
+Mematikan alert blokir, SSH dan web sekaligus (blokirnya sendiri tetap berjalan), misalnya
+saat pemindai membanjiri grup:
 
 ```bash
 sudo touch /etc/integrasi/alert-blokir.mati

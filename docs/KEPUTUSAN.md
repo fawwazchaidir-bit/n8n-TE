@@ -641,7 +641,8 @@ galat halaman selain 401 sebelum login, dan `/rest/mcp-registry/servers` menjawa
 
 `daemon.json` memakai `ip` (bridge bawaan) dan `default-network-opts` (jaringan yang dibuat
 sesudahnya). Uji di Docker 29.10.2 menunjukkan salah satu saja tidak cukup. Jaringan yang
-sudah ada tetap dengan bawaan lama sampai dibuat ulang, dan port yang alamatnya ditulis
+sudah ada tetap dengan bawaan lama, jadi `deploy.sh naik` membuat jaringan edge dengan opsi
+itu secara eksplisit dan membuat ulang yang lama sekali. Port yang alamatnya ditulis
 eksplisit (Caddy `0.0.0.0`, editor `127.0.0.1`) tidak berubah. Jadi ini lapis kedua untuk
 port yang lupa diberi alamat, sesuai D-29.
 
@@ -668,7 +669,8 @@ Usulan developer, diajukan ke perencana di PR.
 | Alert galat router | paling sering sekali per jam per instance | `monitor.sh` |
 | Tunggu eksekusi router yang belum selesai | paling lama 7 hari; jeda 1 menit | `monitor.sh` |
 | Kirim ulang alert n8n yang gagal terkirim | paling banyak 5 pesan, 500 karakter per pesan | `monitor.sh` |
-| Pesan alert blokir | paling sering 1 per menit, paling banyak 15 baris | `alert-blokir.sh` |
+| Disk dianggap pulih | 1 persen di bawah ambang (79% atau kurang) | `monitor.sh` |
+| Pesan alert blokir | paling sering 1 per menit, paling banyak 15 baris, blokir web di atas | `alert-blokir.sh` |
 | Penyamaran IP di alert blokir | IPv4 tanpa oktet terakhir, IPv6 /48 | `alert-blokir.sh` |
 | Panjang pesan dari server | 4000 karakter | `kirim-telegram.sh` |
 | Kirim ulang ke Telegram | 3 percobaan, jeda 5 detik (sama dengan F0-6) | `kirim-telegram.sh` |

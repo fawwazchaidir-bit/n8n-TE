@@ -18,13 +18,15 @@ case "$1" in
   info) echo / ;;
   version) [[ ! -e $D/docker-mati ]] || exit 1; echo 29.10.2 ;;
   ps)
+    [[ ! -e $D/ps-gagal ]] || exit 1
     for a in "$@"; do
       case $a in
         label=com.docker.compose.project=*) p=\${a##*=} ;;
         label=com.docker.compose.service=*) s=\${a##*=} ;;
       esac
     done
-    [[ -e $D/c/$p-$s ]] && echo "$p-$s" ;;
+    # Docker asli keluar 0 walau tidak ada container yang cocok.
+    if [[ -e $D/c/$p-$s ]]; then echo "$p-$s"; fi ;;
   inspect)
     IFS='|' read -r status sehat kode oom ulang <"$D/c/\${@: -1}" || exit 1
     case "$3" in
@@ -82,6 +84,10 @@ done
 if [[ -e $TIRUAN/telegram-mati ]]; then echo 'curl: (7) gagal (tiruan)' >&2; printf 000; exit 7; fi
 if [[ $konfigurasi != *"/bot$(cat "$TIRUAN/token")/sendMessage"* ]]; then
   printf '{"ok":false,"description":"Unauthorized"}' >"$keluaran"; printf 401; exit 0
+fi
+# Saat pesan blokir dikirim, catat apakah kunci putaran monitor masih dipegang.
+if grep -q FAIL2BAN "$berkas"; then
+  if flock -n "$TIRUAN/kunci" true; then echo bebas; else echo terkunci; fi >>"$TIRUAN/kunci-saat-blokir"
 fi
 n=$(ls "$TIRUAN/terkirim" | wc -l)
 cp "$berkas" "$TIRUAN/terkirim/$(printf '%03d' "$n")"
@@ -169,6 +175,29 @@ test('disk di atas 80%: sekali, diingatkan sesudah 6 jam, lalu PULIH', (t) => {
   u.tulis('disk', '40');
   assert.match(u.monitor().semua, /^\[SERVER\] PULIH server integrasi\n- PULIH: Disk \/ terpakai 40%/);
   assert.deepEqual(u.monitor().pesan, []);
+});
+
+test('disk yang bergoyang di batas tidak mengirim ALERT dan PULIH bergantian', (t) => {
+  const u = lingkungan(t);
+  const isi = (persen) => {
+    u.tulis('disk', persen);
+    return u.monitor().semua;
+  };
+  assert.match(isi('81'), /ALERT/);
+  for (const persen of ['80', '81', '80']) assert.equal(isi(persen), '');
+  assert.match(isi('79'), /PULIH: Disk \/ terpakai 79%/);
+  assert.equal(isi('80'), '', 'sesudah pulih, ambang kembali di atas 80%');
+});
+
+test('docker ps gagal: satu alert, bukan "container tidak ada"', (t) => {
+  const u = lingkungan(t);
+  u.tulis('ps-gagal');
+  const h = u.monitor();
+  assert.match(h.semua, /^\[SERVER\] ALERT server integrasi\n- Docker tidak bisa memberi daftar container \[DOCKER\]/);
+  assert.doesNotMatch(h.semua, /tidak ada/);
+  assert.equal(h.pesan.length, 1);
+  u.hapus('ps-gagal');
+  assert.match(u.monitor().semua, /PULIH: Docker memberi daftar container lagi/);
 });
 
 test('Telegram mati: alert tidak hilang, dikirim di putaran berikutnya', (t) => {
@@ -382,7 +411,9 @@ test('blokir fail2ban: gagal kirim disimpan, lalu dikirim bersama oleh monitor.s
   const h = u.monitor();
   assert.equal(h.pesan.length, 1);
   assert.match(h.pesan[0], /memblokir 2 alamat IP/);
-  assert.match(h.pesan[0], /198\.51\.100\.x[\s\S]*203\.0\.113\.x/);
+  assert.match(h.pesan[0], /203\.0\.113\.x[\s\S]*198\.51\.100\.x/, 'blokir web di atas blokir SSH');
+  assert.equal(readFileSync(join(u.d, 'kunci-saat-blokir'), 'utf8').trim().split('\n').at(-1), 'bebas',
+    'kunci putaran dilepas sebelum pengirim blokir dipanggil');
   assert.deepEqual(u.monitor().pesan, []);
 });
 

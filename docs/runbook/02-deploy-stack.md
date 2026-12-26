@@ -83,6 +83,10 @@ sudo bash -c 'for f in /etc/integrasi/{staging,prod}/*; do clear; echo "$f"; ech
 
 ## 4. Jalankan stack
 
+Sejak F0-7, token Telegram untuk alert server harus sudah disimpan sebelum `naik`
+([runbook 05](05-insiden.md) langkah 1.3), kalau tidak pemeriksaannya gagal di bagian
+pemantauan.
+
 ```bash
 sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik
 ```

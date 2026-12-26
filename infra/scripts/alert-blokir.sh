@@ -69,10 +69,12 @@ susun() {
   local jumlah waktu jail ip baris=0
   jumlah=$(wc -l <"$DIKIRIM")
   printf '[SERVER] ALERT fail2ban memblokir %s alamat IP [FAIL2BAN]\n' "$jumlah"
+  # Blokir web ditaruh di atas: bisa jadi sistem sendiri, sedangkan blokir SSH biasanya
+  # pemindai yang membanjiri daftar.
   while read -r waktu jail ip; do
     ((++baris <= BARIS_MAKS)) || break
     printf -- '- %s jail %s: %s\n' "$(date -d "@$waktu" '+%d-%m %H:%M')" "$jail" "$ip"
-  done <"$DIKIRIM"
+  done < <(grep -v ' sshd ' "$DIKIRIM"; grep ' sshd ' "$DIKIRIM")
   ((jumlah <= BARIS_MAKS)) || printf -- '- dan %s lainnya\n' $((jumlah - BARIS_MAKS))
   printf 'Daftar lengkap dan cara membuka blokir: docs/runbook/05-insiden.md\n'
 }
