@@ -182,6 +182,14 @@ test('backup sukses: terenkripsi, manifest cocok, diunggah, dicatat, lalu heartb
   assert.doesNotMatch(u.baca('docker-panggilan'), /pg_dumpall|AGE-SECRET/);
 });
 
+test('tanpa Shared drive: tujuan "backup:" menaruh env/YYYY/MM langsung di akar remote', (t) => {
+  const u = lingkungan(t);
+  u.tulis('rahasia/backup.env', `BACKUP_AGE_PUBLIK=${PUBLIK}\nBACKUP_TUJUAN=backup:\nBACKUP_HEARTBEAT_URL=https://pemantau.example/detak/uji\n`);
+  const h = u.backup();
+  assert.equal(h.kode, 0, h.keluar);
+  assert.equal(readdirSync(join(u.d, 'drive/production'), { recursive: true }).filter((f) => f.endsWith('manifest.txt')).length, 1);
+});
+
 test('pg_dump gagal: alert, tidak ada yang diunggah untuk env itu, tanpa heartbeat, env lain tetap jalan', (t) => {
   const u = lingkungan(t);
   u.tulis('dump-gagal-pg-staging-n8n');
