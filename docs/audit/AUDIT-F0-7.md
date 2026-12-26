@@ -15,6 +15,9 @@
 
 Kesimpulan hanya berlaku untuk commit di atas.
 
+Pembaruan 27 Des 2026: bukti dari VPS asli sudah ditempel di PR, lalu PR di-merge
+(`16479c1`). Pesan `PULIH` dari VPS asli belum dilampirkan.
+
 ## Pengujian auditor
 
 VPS tiruan Ubuntu 26.04 dipasang dari `main` (`0d8e7a8`, F0-6), lalu runbook 05 dijalankan
@@ -88,14 +91,13 @@ Keputusan tetap di perencana.
 | Tidak ada rahasia di diff, riwayat, dan bukti | Ya |
 | Semua versi dikunci | Ya, Docker sekarang ikut dikunci |
 | Skrip idempoten dan gagal dengan jelas | Ya |
-| Bukti membuktikan klaim | Ya untuk sandbox. Bukti server asli belum ada |
+| Bukti membuktikan klaim | Ya, termasuk bukti dari server asli |
 | Cara mematikan dan membatalkan ada di runbook | Ya, diuji |
 | Alert tanpa data pribadi | Ya. Untuk journal lihat m-2 |
 
 ## Tidak diverifikasi
 
-- VPS asli, Telegram asli, dan pemantau uptime eksternal.
-- Versi Docker yang terpasang di VPS asli. `verify-host.sh` akan menunjukkannya.
-- Sertifikat Let's Encrypt asli.
+- Pemantau uptime eksternal. Statusnya hanya dari konfirmasi pemilik.
+- Alert sertifikat dengan sertifikat Let's Encrypt asli.
 - Pengingat 6 jam dan RAM tinggi selama 10 menit. Keduanya hanya diperiksa lewat uji otomatis
   developer.

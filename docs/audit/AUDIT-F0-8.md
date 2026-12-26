@@ -13,7 +13,7 @@
 1. Urutannya: PR F0-7 dipasang, dibuktikan, dan di-merge lebih dulu. Sesudah itu base PR ini
    dipindah ke `main`.
 2. Commit `f931d7c` **layak dijalankan di VPS** lewat runbook 03. Baca m-1 sebelum membuat
-   akun Google.
+   proyek Google Cloud.
 3. Merge dilakukan **setelah** bukti di runbook 03 bagian 9 ada di PR.
 
 Kesimpulan hanya berlaku untuk commit di atas.
@@ -58,8 +58,11 @@ izin akses kedaluwarsa setelah 7 hari. Backup akan gagal tiap minggu dengan `inv
 
 Alert dan heartbeat akan memberi tahu, jadi kegagalannya tidak diam-diam.
 
-Saran: pastikan dulu Drive kantor memakai Workspace. Kalau tidak, runbook perlu menambahkan
-langkah mengubah status aplikasi OAuth menjadi **In production**.
+Pembaruan 27 Des 2026: pemilik mengonfirmasi email kantor memakai Google Workspace, jadi jalur
+**Internal** di runbook bisa dipakai dan butir ini tidak menahan pemasangan.
+
+Saran: runbook cukup menambahkan satu kalimat bahwa proyek Google Cloud harus dibuat dengan akun
+Workspace kantor, bukan Gmail pribadi, supaya pilihan Internal muncul.
 
 ### m-2. Cara kembali ke commit sebelum F0-8 belum ditulis
 
