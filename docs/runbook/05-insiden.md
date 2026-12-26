@@ -255,6 +255,11 @@ salah), perbaiki sebabnya dulu, lalu buka blokirnya (D-37):
 read -rp 'Alamat IP: ' IP && sudo fail2ban-client set integrasi-web unbanip "$IP"
 ```
 
+### [BACKUP] Backup gagal
+
+Arti tiap pesan dan langkahnya ada di [runbook 03](03-backup-restore.md) bagian 8. Selama
+belum berhasil lagi, ringkasan harian menyebut kapan backup terakhir.
+
 ### [DOCKER] Docker tidak menjawab
 
 Kedua instance dan Caddy kemungkinan ikut mati.

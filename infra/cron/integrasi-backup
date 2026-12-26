@@ -1,0 +1,4 @@
+# Backup terenkripsi harian (F0-8), 02.00 WIB (zona waktu server Asia/Jakarta).
+# Dipasang oleh "infra/scripts/backup.sh pasang". Keluarannya: journalctl -t integrasi-backup
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+0 2 * * * root bash /usr/local/sbin/integrasi-backup 2>&1 | logger -t integrasi-backup
