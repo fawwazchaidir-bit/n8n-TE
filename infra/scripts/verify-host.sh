@@ -219,6 +219,20 @@ opsi = json.load(open("/etc/docker/daemon.json")).get("log-opts", {})
 sys.exit(0 if (opsi.get("max-size"), opsi.get("max-file")) == ("10m", "5") else 1)'
   mulai_docker=$(systemctl show --timestamp=unix -p ActiveEnterTimestamp --value docker)
   mulai_docker=${mulai_docker#@}
+  cek "daemon.json: port tanpa alamat diikat ke 127.0.0.1 (D-29)" python3 -c '
+import json, sys
+d = json.load(open("/etc/docker/daemon.json"))
+opsi = d.get("default-network-opts", {}).get("bridge", {})
+ok = d.get("ip") == "127.0.0.1" and opsi.get("com.docker.network.bridge.host_binding_ipv4") == "127.0.0.1"
+sys.exit(0 if ok else 1)'
+  # shellcheck disable=SC1091
+  akhiran=$(. /etc/os-release && printf '~ubuntu.%s~%s' "$VERSION_ID" "$VERSION_CODENAME")
+  while IFS='=' read -r paket mau; do
+    [[ $paket =~ ^[a-z] ]] || continue
+    ada=$(dpkg-query -W -f='${Version} ${db:Status-Want}' "$paket" 2>/dev/null || true)
+    printf '%s %s\n' "$paket" "${ada:-tidak terpasang}"
+    cek "$paket terkunci di $mau (D-29)" sama "$ada" "$mau$akhiran hold"
+  done <"$skrip_dir/../docker-versi.txt"
   cek "docker sudah memuat daemon.json terbaru" \
     test "$(stat -c %Y /etc/docker/daemon.json 2>/dev/null || echo 9999999999)" -le "${mulai_docker:-0}"
 else

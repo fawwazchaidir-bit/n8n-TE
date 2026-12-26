@@ -1,6 +1,6 @@
 # Log Keputusan
 
-Sumber: "Instruksi Developer Fase 0 — Infrastruktur Integrasi n8n" (24 Des 2026), termasuk revisi v1.1 sampai v1.6.
+Sumber: "Instruksi Developer Fase 0 — Infrastruktur Integrasi n8n" (24 Des 2026), termasuk revisi v1.1 sampai v1.7.
 Hanya sesi perencana dan pemilik yang mengubah keputusan.
 
 ## Keputusan dan asumsi
@@ -150,7 +150,7 @@ Jawaban perencana (25 Des 2026) atas sembilan pertanyaan developer di PR F0-3.
 | D-29 | No. 6: versi Docker dan `daemon.json` | Disetujui: versi Docker dikunci dan dicatat, dan `daemon.json` mengikat port bawaan ke `127.0.0.1` sebagai lapis kedua |
 | D-30 | No. 8: AppArmor untuk runner | Tidak di Fase 0. Ditinjau ulang di pengerasan sebelum go-live fase B |
 | D-31 | No. 9: hak bawaan lain milik `integ_app` | Risiko diterima di Fase 0, dengan batas di role `integ_app`: `temp_file_limit = '1GB'`, `statement_timeout = '60s'`, `idle_in_transaction_session_timeout = '60s'`. Diterapkan lewat migrasi atau skrip init dan diuji |
-| D-32 | 2FA owner ditunda sampai UAT (keputusan pemilik 25 Des 2026) | UAT Fase 0 adalah sesi uji akhir pemilik setelah F0-9 selesai, sebelum gate Fase 0 ditandatangani. 2FA wajib aktif paling lambat saat salah satu dari ini terjadi lebih dulu: kredensial asli pertama dimasukkan ke n8n, atau UAT Fase 0. Gate Fase 0 tetap mensyaratkan owner ber-2FA. Runbook 02 disesuaikan |
+| D-32 | 2FA owner ditunda sampai UAT (keputusan pemilik 25 Des 2026) | UAT Fase 0 adalah sesi uji akhir pemilik setelah F0-9 selesai, sebelum gate Fase 0 ditandatangani. 2FA wajib aktif paling lambat saat UAT Fase 0 (diperbarui keputusan pemilik 26 Des 2026; syarat “sebelum kredensial asli pertama” dicabut). Risiko yang diterima: kredensial Telegram staging (D-48) masuk ke n8n sebelum 2FA aktif, dengan pengurang editor hanya lewat SSH tunnel. Gate Fase 0 tetap mensyaratkan owner ber-2FA. Runbook 02 disesuaikan |
 
 ## Keputusan revisi v1.4 (D-33 sampai D-41)
 
@@ -192,6 +192,17 @@ Penegasan perencana sebelum F0-6 (26 Des 2026).
 | D-49 | D-44 memakai `workflows/manifest.json`, tetapi berkas itu baru dibuat di F0-9 | Manifest dibuat di F0-6 dan memuat semua workflow F0-6 beserta status aktifnya per environment. Skrip impor/ekspor dan pemeriksa drift tetap di F0-9 |
 | D-50 | D-44 menyebut workflow sistem selalu aktif di kedua environment | Di F0-6, workflow hanya dipasang dan diaktifkan di **staging**. Produksi menyusul lewat siklus promosi F0-9. Aturan “selalu aktif di kedua environment” berlaku penuh sejak promosi pertama ke produksi. Sampai saat itu, n8n produksi belum berisi workflow dan tidak menerima event |
 
+## Keputusan revisi v1.7 (D-51 sampai D-53)
+
+Syarat resmi fase B dari audit F0-6 (26 Des 2026). Daftar gabungan "syarat masuk fase B"
+ada di instruksi, revisi v1.7.
+
+| Kode | Keputusan |
+| --- | --- |
+| D-51 | **Sebelum workflow pertama yang memproses data asli** (konsumen pertama fase B, baik mode `shadow` maupun `live`): (a) penyaring alert menyamarkan semua isi dalam tanda kutip yang bukan nama tabel atau kolom, atau hanya mengirim kode galat (m-1); (b) klaim basi yang sudah melewati `retry.max_attempts` langsung dicatat `dead` dan memicu alert, supaya event yang terus membuat n8n mati tidak diulang tanpa batas (m-2); (c) angka di atas 2^53 ditolak dengan 422 (PR #12 no. 7) |
+| D-52 | **Sebelum go-live fase B:** pembatas permintaan (rate limit) terpasang, sekaligus menjawab D-14, D-40, dan m-3 (event sah sempat tertunda sekitar 100 detik saat banjir permintaan di staging) |
+| D-53 | Pertanyaan PR #12 no. 1–10 disahkan sesuai pendapat auditor: awalan `intk_` dipertahankan (penyesuaian Web utama masuk rencana B1); angka baru Fase 0 disetujui; dedup tanpa ID referensi untuk alert `GAGAL`; retry tidak berjalan di mode `shadow`; hak `UPDATE` per kolom di `event_inbox`; perubahan klaim D-12 disetujui; batas amplop 256 KB; tiga pemantauan tambahan masuk `monitor.sh` di F0-7 |
+
 ## Keputusan pemilik di luar tabel
 
 - 24 Des 2026: repo `n8n-TE` tetap **public** untuk fase awal, dikonfirmasi lagi oleh
@@ -228,6 +239,16 @@ yaitu `deploy/host-n8n/configure-n8n/set-up-task-runners.md`,
 `changelog/v30-breaking-changes.md`, ditambah kode di dalam image 3.7.6. Matriks Postgres
 di sana (per Juli 2026): **17 dan 18 didukung**, 16 hanya kompatibilitas sampai rilis
 PostgreSQL 19.1.
+
+Docker di server, dikunci di F0-7 (D-29). Daftarnya di `infra/docker-versi.txt`, dibaca
+`harden.sh` dan `verify-host.sh`:
+
+| Paket | Versi |
+| --- | --- |
+| `docker-ce`, `docker-ce-cli` | `5:29.10.2-1` |
+| `containerd.io` | `2.4.3-1` |
+| `docker-buildx-plugin` | `0.39.1-1` |
+| `docker-compose-plugin` | `5.8.1-1` |
 
 ## Angka CI
 
@@ -414,7 +435,7 @@ Ditemukan saat tinjauan F0-4, diajukan ke perencana di PR. Angka diukur di sandb
 ### Status keputusan v1.3
 
 D-28 (`/healthz/readiness` publik) diterapkan di F0-4 karena aturannya ada di Caddy. D-24,
-D-26, dan D-31 diterapkan di F0-5. D-29 masih menunggu F0-7 (D-38).
+D-26, dan D-31 diterapkan di F0-5. D-29 diterapkan di F0-7 (D-38).
 
 ### Angka dan pilihan F0-4 yang belum ditetapkan instruksi
 
@@ -613,3 +634,44 @@ Di workflow dan migrasi (bukan di `config`):
 Uji editor untuk D-46 (26 Des 2026, stack uji n8n 3.7.6 dengan `mcp-registry` mati): daftar
 workflow, halaman kredensial, kanvas router, dan pencarian node tampil normal; tidak ada
 galat halaman selain 401 sebelum login, dan `/rest/mcp-registry/servers` menjawab 404.
+
+## Catatan developer F0-7
+
+### Port bawaan Docker (D-29)
+
+`daemon.json` memakai `ip` (bridge bawaan) dan `default-network-opts` (jaringan yang dibuat
+sesudahnya). Uji di Docker 29.10.2 menunjukkan salah satu saja tidak cukup. Jaringan yang
+sudah ada tetap dengan bawaan lama, jadi `deploy.sh naik` membuat jaringan edge dengan opsi
+itu secara eksplisit dan membuat ulang yang lama sekali. Port yang alamatnya ditulis
+eksplisit (Caddy `0.0.0.0`, editor `127.0.0.1`) tidak berubah. Jadi ini lapis kedua untuk
+port yang lupa diberi alamat, sesuai D-29.
+
+### Perilaku yang diuji dan memengaruhi rancangan
+
+- fail2ban menjalankan action semua jail bergantian. Action alert yang lambat menunda blokir
+  lain, termasuk SSH. Karena itu action hanya melepas pengirim lewat `systemd-run` dan
+  ditaruh sesudah `nftables`.
+- Berkas action yang hilang membuat seluruh fail2ban gagal start. `deploy.sh` menguji dan
+  mengembalikan berkas lama, dan runbook 05 menghapus jail bersama action-nya.
+- Sesudah n8n mati mendadak, eksekusi yang terputus ditandai `crashed` dengan waktu selesai
+  mundur ke sebelum mati. Karena itu galat router dihitung dari ID eksekusi.
+- Galat router bisa dibuat siapa pun dari internet (unggahan yang diputus), jadi alertnya
+  hanya jumlah per workflow dengan jeda, tidak per kejadian (sejalan dengan D-14).
+
+### Angka dan pilihan F0-7 yang belum ditetapkan instruksi
+
+Usulan developer, diajukan ke perencana di PR.
+
+| Butir | Nilai | Dipakai di |
+| --- | --- | --- |
+| Pengingat selama gangguan masih ada | 6 jam | `monitor.sh` |
+| "Restart berulang" | 2 restart otomatis dalam 30 menit | `monitor.sh` |
+| Alert galat router | paling sering sekali per jam per instance | `monitor.sh` |
+| Tunggu eksekusi router yang belum selesai | paling lama 7 hari; jeda 1 menit | `monitor.sh` |
+| Kirim ulang alert n8n yang gagal terkirim | paling banyak 5 pesan, 500 karakter per pesan | `monitor.sh` |
+| Disk dianggap pulih | 1 persen di bawah ambang (79% atau kurang) | `monitor.sh` |
+| Pesan alert blokir | paling sering 1 per menit, paling banyak 15 baris, blokir web di atas | `alert-blokir.sh` |
+| Penyamaran IP di alert blokir | IPv4 tanpa oktet terakhir, IPv6 /48 | `alert-blokir.sh` |
+| Panjang pesan dari server | 4000 karakter | `kirim-telegram.sh` |
+| Kirim ulang ke Telegram | 3 percobaan, jeda 5 detik (sama dengan F0-6) | `kirim-telegram.sh` |
+| Monitor dianggap berjalan | putaran terakhir tidak lebih dari 15 menit | `deploy.sh periksa` |

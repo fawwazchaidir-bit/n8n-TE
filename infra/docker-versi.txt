@@ -1,0 +1,8 @@
+# Versi Docker yang dikunci (D-29, paket F0-7). Dibaca harden.sh dan verify-host.sh.
+# Satu baris satu paket, "paket=versi" tanpa akhiran "~ubuntu.<rilis>~<nama>".
+# Mengubah versi lewat PR, lalu ikuti runbook 02 "Memutakhirkan Docker Engine".
+docker-ce=5:29.10.2-1
+docker-ce-cli=5:29.10.2-1
+containerd.io=2.4.3-1
+docker-buildx-plugin=0.39.1-1
+docker-compose-plugin=5.8.1-1
