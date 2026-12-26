@@ -17,9 +17,11 @@ atau password ke chat, PR, atau issue.
 
 Dump `n8n` dan `integration` diambil berurutan, bukan pada detik yang sama.
 
-Kunci enkripsi n8n **tidak ikut** backup (D-60): berkas `config` di volume, salinannya, dan
-berkas apa pun yang memuat kunci itu tidak diarsipkan. Satu-satunya cadangannya ada di
-password manager. Tanpa kunci itu, kredensial di backup tidak bisa dibuka.
+Kunci enkripsi n8n **tidak ikut** backup (D-60): `config` dan `config*` lain di akar volume,
+serta berkas apa pun yang memuat kunci itu secara polos, tidak diarsipkan. Satu-satunya
+cadangannya ada di password manager; tanpa kunci itu, kredensial di backup tidak bisa dibuka.
+Salinan yang dikompres atau di-encode tidak terdeteksi, jadi jangan menyimpan salinan
+`config` di dalam volume.
 
 ## 1. Kunci backup (sekali, di komputer kamu)
 

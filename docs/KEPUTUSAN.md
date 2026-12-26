@@ -743,7 +743,7 @@ Usulan developer, diajukan ke perencana di PR.
   Drive nyata) bisa menimpa isi berkas. Versi lama disimpan Drive sementara, dan backup
   mingguan Hostinger tetap lapis terpisah.
 - Arsip volume n8n tidak memuat kunci enkripsi (D-60): `config*` di akar volume dan berkas apa
-  pun yang memuat kunci itu dikecualikan, lalu nama dan isi arsip yang jadi diperiksa lagi
+  pun yang memuat kunci itu secara polos dikecualikan, lalu nama dan isi arsip yang jadi diperiksa lagi
   sebelum boleh diunggah. Data lain di volume dan database tetap ikut, jadi kunci privat
   backup tetap membuka data tersebut; kredensial n8n masih butuh kunci dari password manager.
 

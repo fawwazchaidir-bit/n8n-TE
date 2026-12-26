@@ -212,6 +212,9 @@ test('arsip volume: config, salinannya, dan berkas berisi kunci enkripsi tidak i
   u.tulis(`${volume}/config.lama`, '{"encryptionKey":"kunci-lama-tiruan"}');
   u.tulis(`${volume}/storage/salinan [1] *.txt`, `catatan\n${KUNCI_N8N}\n`);
   u.tulis(`${volume}/storage/data biner/kunci.bin`, `\0\0${KUNCI_N8N}\0\0`);
+  u.tulis(`${volume}/storage/copy `, KUNCI_N8N); // spasi di ujung nama
+  u.tulis(`${volume}/storage/dua\nbaris`, KUNCI_N8N);
+  u.tulis(`${volume}/storage/copy`, 'tanpa kunci');
   // Yang harus tetap ikut.
   u.tulis(`${volume}/n8nEventLog.log`, 'kejadian\n');
   u.tulis(`${volume}/storage/data biner/lampiran-1`, 'isi lampiran');
@@ -225,7 +228,8 @@ test('arsip volume: config, salinannya, dan berkas berisi kunci enkripsi tidak i
   };
   const staging = arsip('staging');
   assert.deepEqual(staging.nama, [
-    './n8nEventLog.log', './storage/config-laporan.json', './storage/data biner/lampiran-1',
+    './n8nEventLog.log', './storage/config-laporan.json', './storage/copy',
+    './storage/data biner/lampiran-1',
   ]);
   assert.ok(!staging.tar.includes(KUNCI_N8N), 'kunci tidak ada di isi arsip');
   assert.deepEqual(arsip('production').nama, []);
@@ -235,15 +239,28 @@ test('arsip volume: config, salinannya, dan berkas berisi kunci enkripsi tidak i
 });
 
 test('arsip volume yang masih memuat config atau kunci ditahan: alert dan tidak diunggah', (t) => {
+  const salinan = (u, isi = KUNCI_N8N) => {
+    u.tulis('volume/staging_n8n_data/salinan.txt', isi);
+    u.tulis('bin/tar', tarTanpa('--exclude=./salinan*'), 0o755);
+  };
+  const stub = (u, nama, syarat, aksi) => u.tulis(`bin/${nama}`,
+    `#!/usr/bin/env bash\n[[ $1 == ${syarat} ]] && { ${aksi}; }\nexec /usr/bin/${nama} "$@"\n`, 0o755);
   for (const [rusak, siapkan] of [
-    // Pencarian isi tidak jalan, ada salinan kunci dengan nama lain: tertangkap dari isi arsip.
-    ['--exclude-from=*', (u) => u.tulis('volume/staging_n8n_data/salinan.txt', KUNCI_N8N)],
+    // Pengecualian isi tidak jalan, ada salinan kunci dengan nama lain: tertangkap dari isi.
+    ['saring isi', (u) => salinan(u)],
+    // Sama, berkasnya besar dan kuncinya di awal: pemeriksaan harus membaca sampai habis.
+    ['berkas besar', (u) => salinan(u, `${KUNCI_N8N}\n${'isi lampiran\n'.repeat(500000)}`)],
     // Pengecualian nama tidak jalan dan config tidak memuat kunci: tertangkap dari daftar nama.
-    ['--exclude=*', (u) => u.tulis('volume/staging_n8n_data/config', '{"uji":1}')],
+    ['saring nama', (u) => {
+      u.tulis('volume/staging_n8n_data/config', '{"uji":1}');
+      u.tulis('bin/tar', tarTanpa('--exclude=./config*'), 0o755);
+    }],
+    // Pemeriksaan isinya sendiri gagal: tidak boleh dianggap bersih.
+    ['grep galat', (u) => stub(u, 'grep', '-cF', 'cat >/dev/null; exit 2')],
+    ['tr galat', (u) => stub(u, 'tr', "'\\0'", 'cat >/dev/null; exit 1')],
   ]) {
     const u = lingkungan(t);
     siapkan(u);
-    u.tulis('bin/tar', tarTanpa(rusak), 0o755);
     const h = u.backup();
     assert.equal(h.kode, 1, `${rusak}: ${h.keluar}`);
     assert.match(h.semua, /\[STAGING\][\s\S]*Backup gagal di langkah: arsip volume n8n \[BACKUP\]/);

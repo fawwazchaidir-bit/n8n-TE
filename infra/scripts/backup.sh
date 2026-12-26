@@ -170,24 +170,34 @@ dump_db() {
 # kegagalan.
 arsip_volume() {
   local instance=$1 hasil=$2 sha=$3 kerja=$4 titik kunci pid temu=0 nama
-  local -a kode
+  local -a kode saring=()
   titik=$(docker volume inspect -f '{{.Mountpoint}}' "${instance}_n8n_data") || return 1
   [[ -d $titik ]] || return 1
   # Kunci dibaca ke variabel dan diteruskan lewat berkas semu, tidak pernah jadi argumen.
   kunci=$(cat "$SECRETS/$instance/n8n_encryption_key") && [[ -n $kunci ]] || return 1
   # Berkas sementara n8n bisa hilang di tengah pencarian; yang menentukan pemeriksaan di bawah.
-  (cd "$titik" && grep -rlsF -D skip -f <(printf '%s\n' "$kunci") .) >"$kerja/buang"
-  while IFS= read -r nama; do
+  (cd "$titik" && grep -rlsZF -D skip -f <(printf '%s\n' "$kunci") .) >"$kerja/buang"
+  while IFS= read -r -d '' nama; do
+    # Lewat argumen satu per satu: --exclude-from membuang spasi di ujung nama.
+    saring+=(--exclude="$nama")
     [[ $nama == ./config ]] ||
       printf 'PERHATIAN: %s di volume %s memuat kunci enkripsi n8n; tidak diarsipkan. Hapus.\n' \
         "$nama" "$instance" >&2
   done <"$kerja/buang"
 
   mkfifo "$kerja/alir" || return 1
-  tr '\0' '\n' <"$kerja/alir" | grep -cF -f <(printf '%s\n' "$kunci") >/dev/null &
+  # Pemeriksaan isi. grep -c (bukan -q) membaca sampai habis, supaya tr tidak gagal menulis.
+  # Status yang dipakai adalah status grep, kecuali tr gagal (keluar 2): arsip yang belum
+  # selesai dibaca tidak boleh tampak bersih.
+  {
+    tr '\0' '\n' <"$kerja/alir" | grep -cF -f <(printf '%s\n' "$kunci") >/dev/null
+    kode=("${PIPESTATUS[@]}")
+    ((kode[0] == 0)) || exit 2
+    exit "${kode[1]}"
+  } &
   pid=$!
   tar -C "$titik" --anchored --wildcards --no-wildcards-match-slash --exclude='./config*' \
-    --no-wildcards --exclude-from="$kerja/buang" \
+    --no-wildcards "${saring[@]}" \
     --quoting-style=literal --index-file="$kerja/isi" -cvf - . |
     tee "$kerja/alir" | gzip | enkripsi "$hasil" "$sha"
   kode=("${PIPESTATUS[@]}")
