@@ -335,8 +335,8 @@ Matikan juga heartbeat di pemantau, supaya tidak terus mengirim alert. Menyalaka
    dulu. Skrip itu tidak ada di commit lama.
 2. **Hapus jadwal backup lebih dulu** dengan perintah di atas, lalu matikan heartbeat. Jadwal
    yang tertinggal akan memanggil skrip yang sudah tidak ada.
-3. Ambil commit lama seperti [runbook 05](05-insiden.md) langkah 1.1 (`16479c1` adalah `main`
-   sebelum F0-8), lalu:
+3. Ambil commit lama seperti [runbook 05](05-insiden.md) langkah 1.1 (`16479c1`, gabungan
+   F0-7, belum memuat F0-8), lalu:
 
 ```bash
 sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik
