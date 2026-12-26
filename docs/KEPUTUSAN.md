@@ -675,3 +675,50 @@ Usulan developer, diajukan ke perencana di PR.
 | Panjang pesan dari server | 4000 karakter | `kirim-telegram.sh` |
 | Kirim ulang ke Telegram | 3 percobaan, jeda 5 detik (sama dengan F0-6) | `kirim-telegram.sh` |
 | Monitor dianggap berjalan | putaran terakhir tidak lebih dari 15 menit | `deploy.sh periksa` |
+
+## Catatan developer F0-8
+
+### Cara D-15, D-16, D-17, D-18 dipakai
+
+- Pemulihan uji memakai project `restore-test` dengan satu jaringan `internal`, tanpa port
+  dan tanpa Caddy (D-15). Workflow juga dimatikan lewat SQL sebelum n8n dinyalakan.
+- Kalimat F0-8 "`restore.sh` menerima kunci privat saat dijalankan" tidak diikuti: D-16
+  menetapkan dekripsi di komputer pemilik. `restore.sh` tidak menerima kunci privat sama
+  sekali.
+- Dump yang sudah didekripsi dikirim dulu ke folder milik `ops`, bukan langsung ke
+  `docker exec`, karena `sudo` meminta password dan tidak bisa dijawab di dalam pipa SSH.
+  Berkasnya dihapus begitu selesai dipulihkan, atau oleh `restore.sh bersihkan`.
+- Tanpa Shared drive, retensi dijalankan akun khusus server (tetap di luar server), karena
+  di My Drive hanya pemilik berkas yang bisa membuangnya (menurut dokumentasi Google; belum
+  diuji di Drive nyata).
+
+### Perilaku yang memengaruhi rancangan
+
+- Menonaktifkan workflow lewat kolom `active` saja tidak cukup di n8n 3.7.6: antrean dan
+  eksekusi yang menunggu tetap dijalankan. Daftar SQL di
+  `infra/postgres/restore-nonaktifkan.sql` harus diuji ulang tiap naik versi.
+- n8n dengan kunci enkripsi salah sempat menulis "ready" lalu mati. Lulus dinilai dari
+  container yang tetap hidup dan `export:credentials` yang berhasil.
+- `age` tetap berhasil walau pembuat datanya gagal di tengah. Karena itu berkas ditulis ke
+  disk dulu, dan diunggah hanya kalau semua perintah berhasil.
+- Contributor tidak bisa menghapus, tetapi (menurut dokumentasi Google, belum diuji di
+  Drive nyata) bisa menimpa isi berkas. Versi lama disimpan Drive sementara, dan backup
+  mingguan Hostinger tetap lapis terpisah.
+- Arsip volume n8n memuat kunci enkripsi dalam bentuk polos dan badan permintaan. Kunci
+  privat backup setara dengan kunci ke seluruh data.
+
+### Angka dan pilihan F0-8 yang belum ditetapkan instruksi
+
+Usulan developer, diajukan ke perencana di PR.
+
+| Butir | Nilai | Dipakai di |
+| --- | --- | --- |
+| Retensi dihitung per tanggal backup, bukan umur | 7 tanggal di server | `backup.sh` |
+| Set yang belum sampai ke Drive tidak dibuang dan disusulkan | tanpa batas (dijaga alert) | `backup.sh` |
+| Di Drive, yang berumur 30 hari atau kurang tidak pernah dibuang | 30 hari | `retensi-backup.gs` |
+| Jadwal retensi Drive | 04.00 WIB | `retensi-backup.gs` |
+| Batas waktu satu perintah `rclone` | 1 jam | `backup.sh` |
+| Batas tunggu container pemulihan; n8n harus tetap hidup | 600 detik; 30 detik | `restore.sh` |
+| CPU dan RAM `restore-test` | Postgres 0,5 CPU dan 768 MB; n8n 0,75 CPU dan 1 GB | `docker-compose.restore.yml` |
+| `age` dan `rclone` | Paket Ubuntu 26.04 (`age` 1.2.1, `rclone` 1.60.1) | `harden.sh` |
+

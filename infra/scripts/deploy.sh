@@ -966,6 +966,14 @@ perintah_periksa() {
   cek "monitor.sh berjalan dalam 15 menit terakhir" monitor_baru
   cek "monitor.sh bisa memeriksa tanpa galat (--cetak)" diam bash "$INFRA/scripts/monitor.sh" --cetak
 
+  judul "11. Paket F0-8: backup"
+  if [[ -e $SECRETS_DIR/backup.env ]]; then
+    cek "jadwal cron backup.sh terpasang" cmp -s "$INFRA/cron/integrasi-backup" /etc/cron.d/integrasi-backup
+    cek "konfigurasi backup sah dan Drive bisa dijangkau" diam bash "$INFRA/scripts/backup.sh" periksa
+  else
+    printf 'CATATAN backup belum dipasang (runbook 03)\n'
+  fi
+
   if ((jumlah_gagal > 0)); then
     printf '\nHASIL: %d pemeriksaan GAGAL\n' "$jumlah_gagal"
     return 1

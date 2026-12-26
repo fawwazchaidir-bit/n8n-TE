@@ -143,6 +143,10 @@ Yang aman dibersihkan: image lama (`sudo docker image prune -a`) dan log sistem 
 (`sudo journalctl --vacuum-size=500M`). **Jangan** menjalankan `docker system prune
 --volumes` atau menghapus isi `/var/lib/docker/volumes`: di sana database kedua instance.
 
+`/var/backups/integrasi` yang membesar berarti unggahan ke Drive gagal (alert `[BACKUP]`).
+Perbaiki unggahannya dan jalankan `backup.sh`; berkas lama lalu dibersihkan sendiri. Jangan
+menghapusnya dengan tangan sebelum sampai ke Drive.
+
 ### [RAM] RAM di atas 85% selama 10 menit
 
 ```bash
@@ -254,6 +258,11 @@ salah), perbaiki sebabnya dulu, lalu buka blokirnya (D-37):
 ```bash
 read -rp 'Alamat IP: ' IP && sudo fail2ban-client set integrasi-web unbanip "$IP"
 ```
+
+### [BACKUP] Backup gagal
+
+Arti tiap pesan dan langkahnya ada di [runbook 03](03-backup-restore.md) bagian 8. Selama
+belum berhasil lagi, ringkasan harian menyebut kapan backup terakhir.
 
 ### [DOCKER] Docker tidak menjawab
 

@@ -145,7 +145,7 @@ pasang_paket_dasar() {
   info "Memasang paket dasar"
   perbarui_daftar_paket
   apt_get install -y --no-upgrade openssh-server ufw fail2ban python3-systemd \
-    unattended-upgrades ca-certificates cron curl gnupg python3 tzdata openssl
+    unattended-upgrades ca-certificates cron curl gnupg python3 tzdata openssl age rclone
 }
 
 atur_waktu() {

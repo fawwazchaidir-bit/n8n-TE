@@ -26,7 +26,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "select * from ringkasan_harian($1)",
+        "query": "select (select max(selesai_at) from backup_log) as backup_at, (select ukuran_byte from backup_log order by selesai_at desc limit 1) as backup_byte, r.* from (select 1) x left join lateral ringkasan_harian($1) r on true",
         "options": {
           "queryReplacement": "={{ [$env.INTEG_ENV] }}"
         }
@@ -49,7 +49,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Hanya angka per sumber. Tidak ada isi event.\nconst baris = $input.all().map((i) => i.json).filter((r) => r.sumber);\nconst isi = baris.map((r) => r.sumber + ': diterima ' + r.diterima + ', gagal ' + r.gagal + ', dead ' + r.dead\n  + (Number(r.dead_lama) > 0 ? ' (lama ' + r.dead_lama + ')' : ''));\nreturn [{ json: {\n  level: 'RINGKASAN',\n  workflow: $workflow.name,\n  event_type: '',\n  ref: '',\n  pesan: ['24 jam terakhir (gagal termasuk yang masih menunggu retry)', ...(isi.length ? isi : ['tidak ada event dan tidak ada kegagalan'])].join('\\n'),\n} }];\n"
+        "jsCode": "// Hanya angka per sumber dan status backup. Tidak ada isi event.\nconst semua = $input.all().map((i) => i.json);\nconst baris = semua.filter((r) => r.sumber);\n// Backup harian (F0-8). Lebih dari 26 jam tanpa yang berhasil dianggap tidak ada (D-18).\nconst satu = semua[0] || {};\nconst waktu = Date.parse(satu.backup_at);\nconst wib = Number.isNaN(waktu) ? '' : new Date(waktu + 7 * 3600000).toISOString().slice(0, 16).replace('T', ' ') + ' WIB';\nconst backup = !wib ? 'backup: belum ada yang berhasil'\n  : Date.now() - waktu > 26 * 3600000 ? 'backup: TIDAK ADA yang berhasil sejak ' + wib\n  : 'backup terakhir ' + wib + ' (' + (Number(satu.backup_byte) / 1000000).toFixed(1) + ' MB)';\nconst isi = baris.map((r) => r.sumber + ': diterima ' + r.diterima + ', gagal ' + r.gagal + ', dead ' + r.dead\n  + (Number(r.dead_lama) > 0 ? ' (lama ' + r.dead_lama + ')' : ''));\nreturn [{ json: {\n  level: 'RINGKASAN',\n  workflow: $workflow.name,\n  event_type: '',\n  ref: '',\n  pesan: ['24 jam terakhir (gagal termasuk yang masih menunggu retry)', ...(isi.length ? isi : ['tidak ada event dan tidak ada kegagalan']), backup].join('\\n'),\n} }];\n"
       },
       "name": "Susun",
       "type": "n8n-nodes-base.code",
