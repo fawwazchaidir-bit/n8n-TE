@@ -294,16 +294,27 @@ sudo bash /opt/n8n-TE/infra/scripts/deploy.sh periksa
 
 - n8n dan task runner kedua instance dibuat ulang, jadi webhook terputus sekitar satu
   sampai dua menit. Postgres tidak dimulai ulang. Tidak ada data atau volume yang dihapus.
-- Urutannya staging, lalu produksi. Kalau staging gagal, skrip berhenti dan produksi tidak
-  disentuh.
+- Urutannya staging, lalu produksi. Kalau menjalankan container, migrasi, atau pemasangan
+  batas di staging gagal, skrip berhenti dan produksi tidak disentuh. Pemeriksaan berjalan
+  di akhir, sesudah keduanya diperbarui: kalau muncul `GAGAL`, produksi sudah berubah.
+- `naik staging` atau `naik prod` menilai bagian 8 hanya untuk instance itu. `periksa`
+  menilai keduanya.
 - Salin **hanya keluaran perintah ketiga** ke bagian Bukti di PR F0-5. Isinya tidak memuat
   rahasia, dan alamat IP sudah disamarkan.
 
 ### Kalau migrasi gagal
 
-Satu berkas migrasi adalah satu transaksi: kalau gagal, tidak ada bagian dari berkas itu
-yang tersimpan, dan berkas sesudahnya tidak dijalankan. Jangan memperbaiki database dengan
-tangan. Salin pesan `GAGAL` dan baris `ERROR` ke PR, lalu tunggu perbaikan.
+Satu berkas migrasi adalah satu transaksi: kalau gagal, berkas itu tidak tersimpan dan
+berkas sesudahnya tidak dijalankan. Pengecualiannya berkas yang memuat `COMMIT` sendiri
+(ditandai peringatan `there is no transaction in progress`). Jangan memperbaiki database
+dengan tangan. Salin pesan `GAGAL` dan baris `ERROR` ke PR, lalu tunggu perbaikan.
+
+Kalau pesannya `kunci migrasi dipegang sesi lain` dan tetap begitu sesudah diulang, lihat
+sesi pemegangnya (ganti `staging` dengan `prod` bila perlu), lalu salin keluarannya ke PR:
+
+```bash
+sudo docker compose --env-file /opt/n8n-TE/infra/instance/staging.conf -f /opt/n8n-TE/infra/docker-compose.yml exec -T postgres psql -U postgres -d integration -c "select a.pid, a.usename, a.state, a.backend_start from pg_locks l join pg_stat_activity a using (pid) where l.locktype = 'advisory'"
+```
 
 Menjalankan migrasi saja, tanpa menyentuh container (aman diulang):
 

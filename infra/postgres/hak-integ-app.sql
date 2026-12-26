@@ -2,6 +2,7 @@
 -- (F0-5). Keluarannya "sesuai", atau daftar bedanya. Dipakai deploy.sh periksa dan CI.
 -- Migrasi yang menambah tabel harus menambah barisnya di sini.
 -- S=SELECT I=INSERT U=UPDATE D=DELETE T=TRUNCATE R=REFERENCES G=TRIGGER M=MAINTAIN
+-- S, I, U, dan R juga terhitung bila diberikan hanya pada sebagian kolom.
 with harapan (tabel, hak) as (values
   ('alert_log', 'SIU'),
   ('api_clients', 'SIU'),
@@ -17,12 +18,12 @@ with harapan (tabel, hak) as (values
   ('shadow_log', 'SIUD')
 ), nyata as (
   select c.relname::text as tabel, concat(
-    case when has_table_privilege('integ_app', c.oid, 'SELECT') then 'S' end,
-    case when has_table_privilege('integ_app', c.oid, 'INSERT') then 'I' end,
-    case when has_table_privilege('integ_app', c.oid, 'UPDATE') then 'U' end,
+    case when has_any_column_privilege('integ_app', c.oid, 'SELECT') then 'S' end,
+    case when has_any_column_privilege('integ_app', c.oid, 'INSERT') then 'I' end,
+    case when has_any_column_privilege('integ_app', c.oid, 'UPDATE') then 'U' end,
     case when has_table_privilege('integ_app', c.oid, 'DELETE') then 'D' end,
     case when has_table_privilege('integ_app', c.oid, 'TRUNCATE') then 'T' end,
-    case when has_table_privilege('integ_app', c.oid, 'REFERENCES') then 'R' end,
+    case when has_any_column_privilege('integ_app', c.oid, 'REFERENCES') then 'R' end,
     case when has_table_privilege('integ_app', c.oid, 'TRIGGER') then 'G' end,
     case when has_table_privilege('integ_app', c.oid, 'MAINTAIN') then 'M' end
   ) as hak

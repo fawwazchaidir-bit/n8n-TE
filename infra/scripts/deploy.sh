@@ -320,7 +320,10 @@ perintah_naik() {
     edge) naikkan_edge ;;
     *) naikkan_instance "$bagian" ;;
   esac
-  perintah_periksa
+  case $bagian in
+    staging | prod) perintah_periksa "$bagian" ;;
+    *) perintah_periksa ;;
+  esac
 }
 
 # --- Pemeriksaan -------------------------------------------------------------------
@@ -465,9 +468,9 @@ fitur_n8n_dimatikan() {
     [[ $lingkungan == *"\"N8N_$butir\""* ]] || return 1
   done
   port=$(nilai "$1" EDITOR_PORT)
-  pengaturan=$(curl -s --noproxy '*' --max-time 20 "http://127.0.0.1:$port/rest/settings") || return 1
+  pengaturan=$(curl -s --noproxy '*' -m 15 "http://127.0.0.1:$port/rest/settings") || return 1
   [[ $pengaturan == *'"communityNodesEnabled":false'* ]] || return 1
-  [[ $(curl -s --noproxy '*' --max-time 20 -o /dev/null -w '%{http_code}' \
+  [[ $(curl -s --noproxy '*' -m 15 -o /dev/null -w '%{http_code}' \
     "http://127.0.0.1:$port/.well-known/oauth-protected-resource/api/v1") == 404 ]]
 }
 
@@ -646,9 +649,13 @@ uji_blokir() {
     $aturan == *"tcp dport { 80, 443 }"*" drop"* ]]
 }
 
+# perintah_periksa [instance]
+# Argumennya membatasi bagian 8 (pemeriksaan yang bergantung pada versi yang dipasang) ke
+# instance yang baru dinaikkan. Tanpa argumen, keduanya diperiksa.
 perintah_periksa() {
   local instance layanan port domain versi url
-  local -a kurang
+  local -a kurang dinilai=("${INSTANCES[@]}")
+  [[ -z ${1:-} ]] || dinilai=("$1")
   jumlah_gagal=0
   versi=$(git -C "$INFRA" rev-parse --short HEAD 2>/dev/null || echo "tidak diketahui")
   if [[ -n $(git -C "$INFRA" status --porcelain 2>/dev/null || true) ]]; then
@@ -730,11 +737,7 @@ perintah_periksa() {
     cek "$instance: password, kunci enkripsi, dan token tidak ada di environment container" \
       env_bersih "$instance"
     cek "$instance: kunci enkripsi cocok dengan data n8n" kunci_enkripsi_cocok "$instance"
-    cek "$instance: community packages, API publik, notifikasi, dan template mati (D-26)" \
-      fitur_n8n_dimatikan "$instance"
     cek "$instance: n8n memakai kunci induk dari master.env" kunci_induk_cocok "$instance"
-    cek "$instance: kunci induk hanya ada di container n8n (D-24)" \
-      kunci_induk_hanya_di_n8n "$instance"
   done
   cek "semua rahasia prod berbeda dari staging" test -z "$(rahasia_sama)"
 
@@ -788,8 +791,15 @@ perintah_periksa() {
   fail2ban-client status "$JAIL" 2>/dev/null |
     awk -F'\t' '/Total failed|Currently banned/ {sub(/^.*- /, "", $1); print "       " $1, $2}' || true
 
-  judul "8. Integration DB"
-  for instance in "${INSTANCES[@]}"; do
+  judul "8. Paket F0-5: Integration DB, kunci induk, dan fitur n8n"
+  if ((${#dinilai[@]} < ${#INSTANCES[@]})); then
+    printf '       hanya %s yang dinilai; jalankan "periksa" untuk menilai keduanya\n' "${dinilai[*]}"
+  fi
+  for instance in "${dinilai[@]}"; do
+    cek "$instance: kunci induk hanya ada di container n8n (D-24)" \
+      kunci_induk_hanya_di_n8n "$instance"
+    cek "$instance: community packages, API publik, notifikasi, dan template mati (D-26)" \
+      fitur_n8n_dimatikan "$instance"
     cek "$instance: semua migrasi tercatat di schema_migrations" migrasi_lengkap "$instance"
     cek "$instance: hak tabel integ_app persis sesuai F0-5" hak_tabel_sesuai "$instance"
     cek "$instance: integ_app tidak bisa DELETE di failed_events" \

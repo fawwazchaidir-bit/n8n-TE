@@ -384,10 +384,10 @@ Ditemukan saat tinjauan F0-4, diajukan ke perencana di PR. Angka diukur di sandb
   Caddy sudah memutus header yang tak selesai sesudah 1 menit (bawaan). Batas jumlah
   koneksi termasuk rate limit, yang ditunda D-14.
 
-### Keputusan v1.3 yang belum diterapkan
+### Status keputusan v1.3
 
-D-24, D-26, dan D-31 dijadwalkan ke F0-5 dan D-29 ke F0-7 (D-38). D-28
-(`/healthz/readiness` publik) sudah diterapkan di F0-4 karena aturannya ada di Caddy.
+D-28 (`/healthz/readiness` publik) diterapkan di F0-4 karena aturannya ada di Caddy. D-24,
+D-26, dan D-31 diterapkan di F0-5. D-29 masih menunggu F0-7 (D-38).
 
 ### Angka dan pilihan F0-4 yang belum ditetapkan instruksi
 
