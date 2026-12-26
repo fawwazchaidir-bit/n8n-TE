@@ -26,8 +26,7 @@
         "ENVIRONMENT",
         "DEPLOYMENT_NAME",
         "HOME",
-        "TZ",
-        "INTEGRATION_MASTER_KEY"
+        "TZ"
       ],
       "env-overrides": {
         "NODE_FUNCTION_ALLOW_BUILTIN": "crypto",

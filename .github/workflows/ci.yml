@@ -170,6 +170,8 @@ jobs:
           persist-credentials: false
 
       - name: Jalankan migrasi dua kali
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -183,14 +185,17 @@ jobs:
             exit 1
           fi
 
-          # Peran dibuat seperti di produksi: migrasi berjalan sebagai integ_owner
-          # (bukan superuser). Koneksi memakai variabel standar PG*.
-          export PGHOST=localhost PGPORT=5432
-          psql -v ON_ERROR_STOP=1 -U postgres -d postgres \
-            -c "create role integ_owner login;" \
-            -c "create role integ_app login;" \
-            -c "create database integration owner integ_owner;"
-          export PGUSER=integ_owner PGDATABASE=integration
+          # Peran dan database dibuat skrip init yang sama dengan server, dengan password
+          # acak sekali pakai. Migrasi berjalan sebagai integ_owner (bukan superuser).
+          # Koneksi memakai variabel standar PG*.
+          docker exec "$PG_CONTAINER" mkdir -p /run/secrets
+          for peran in n8n integ_owner integ_app; do
+            openssl rand -hex 32 |
+              docker exec -i "$PG_CONTAINER" sh -c "tr -d '\n' > /run/secrets/db_${peran}_password"
+          done
+          docker exec -i -e POSTGRES_USER=postgres "$PG_CONTAINER" bash -s \
+            < infra/postgres/init/01-peran-dan-database.sh
+          export PGHOST=localhost PGPORT=5432 PGUSER=integ_owner PGDATABASE=integration
 
           bash infra/scripts/migrate.sh
           bash infra/scripts/migrate.sh
@@ -200,6 +205,50 @@ jobs:
             echo "::error::schema_migrations berisi ${applied} baris, seharusnya ${#files[@]}"
             exit 1
           fi
+
+      - name: Hak dan batas integ_app
+        run: |
+          set -euo pipefail
+          export PGHOST=localhost PGPORT=5432 PGDATABASE=integration
+          psql -X -v ON_ERROR_STOP=1 -U postgres -q -f infra/postgres/batas-role.sql
+          hak="$(psql -X -v ON_ERROR_STOP=1 -U postgres -Atqf infra/postgres/hak-integ-app.sql)"
+          [ "$hak" = sesuai ] || { echo "::error::Hak integ_app tidak sesuai: ${hak}"; exit 1; }
+          batas="$(psql -X -v ON_ERROR_STOP=1 -U integ_app -Atqc "select current_setting('statement_timeout')
+            || ' ' || current_setting('idle_in_transaction_session_timeout')
+            || ' ' || current_setting('temp_file_limit')")"
+          [ "$batas" = "1min 1min 1GB" ] || { echo "::error::Batas sesi integ_app: ${batas}"; exit 1; }
+
+          # Harus ditolak, dengan alasan hak (bukan salah ketik).
+          while IFS='|' read -r perintah pesan; do
+            if keluaran="$(psql -X -v ON_ERROR_STOP=1 -U integ_app -qc "begin; ${perintah}; rollback" 2>&1)"; then
+              echo "::error::integ_app bisa: ${perintah}"
+              exit 1
+            fi
+            case "$keluaran" in
+              *"$pesan"*) echo "ditolak: ${perintah}" ;;
+              *) echo "::error::Galat tak terduga untuk '${perintah}': ${keluaran}"; exit 1 ;;
+            esac
+          done <<'DAFTAR'
+          drop table failed_events|must be owner of table
+          delete from failed_events|permission denied for table
+          alter table config add column uji int|must be owner of table
+          truncate config|permission denied for table
+          create table uji(x int)|permission denied for schema
+          insert into schema_migrations (version) values ('9999_uji')|permission denied for table
+          DAFTAR
+
+          # Klaim idempotensi (D-12): klaim kedua atas event yang sama tidak mendapat baris.
+          klaim="insert into processed_events (event_id, consumer, status, claimed_at, attempts)
+            values ('uji-ci', 'uji', 'processing', now(), 1)
+            on conflict (event_id, consumer) do update
+              set status = 'processing', claimed_at = now(), attempts = processed_events.attempts + 1
+              where processed_events.status = 'failed'
+                 or (processed_events.status = 'processing'
+                     and processed_events.claimed_at < now() - interval '10 minutes')
+            returning attempts"
+          pertama="$(psql -X -v ON_ERROR_STOP=1 -U integ_app -Atqc "$klaim")"
+          kedua="$(psql -X -v ON_ERROR_STOP=1 -U integ_app -Atqc "$klaim")"
+          [ "$pertama" = 1 ] && [ -z "$kedua" ] || { echo "::error::Klaim D-12: '${pertama}' lalu '${kedua}'"; exit 1; }
 
   json:
     name: Validasi JSON workflows dan samples

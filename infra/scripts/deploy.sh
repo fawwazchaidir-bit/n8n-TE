@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Menjalankan stack n8n di server (paket F0-3), termasuk kontrol akses (paket F0-4).
+# Menjalankan stack n8n di server (paket F0-3), termasuk kontrol akses (paket F0-4) dan
+# Integration DB (paket F0-5).
 # Cara pakai lengkap: docs/runbook/02-deploy-stack.md
 #
 # Nilai rahasia tidak pernah dicetak. Keluaran "periksa" aman ditempel di PR (repo
@@ -43,7 +44,8 @@ pakai() {
 Cara pakai: sudo bash $SKRIP <perintah>
 
   rahasia                       buat berkas rahasia yang belum ada (tidak pernah menimpa)
-  naik [staging|prod|edge]      jalankan atau perbarui stack (bawaan: semua), lalu periksa
+  naik [staging|prod|edge]      jalankan atau perbarui stack (bawaan: semua), termasuk
+                                migrasi database, lalu periksa
   periksa                       periksa saja
 EOF
 }
@@ -175,6 +177,15 @@ naikkan_instance() {
   # Compose tidak memantau isi berkas yang di-mount, jadi runner selalu dibuat ulang
   # supaya perubahan n8n-task-runners.json ikut berlaku.
   stack "$1" up -d --no-deps --force-recreate --wait --wait-timeout "$BATAS_TUNGGU" runners
+  siapkan_integration_db "$1"
+}
+
+# Migrasi, lalu batas sesi integ_app (D-31) sebagai superuser. Skrip init tidak berjalan
+# lagi di database yang sudah ada, jadi keduanya dijalankan di setiap "naik".
+siapkan_integration_db() {
+  info "Migrasi database integration $1"
+  bash "$INFRA/scripts/migrate.sh" "$1"
+  sql_admin_berkas "$1" "$INFRA/postgres/batas-role.sql"
 }
 
 # Berkas log akses harus ada sebelum Caddy dan fail2ban jalan, dan milik root: Caddy
@@ -189,8 +200,6 @@ siapkan_log_akses() {
   done
 }
 
-# Berkas diuji dulu di salinan /etc/fail2ban: konfigurasi yang salah membuat seluruh
-# fail2ban gagal start, termasuk jail SSH.
 # Benar kalau ada berkas jail yang lebih baru daripada start terakhir fail2ban, misalnya
 # karena pemasangan terputus sebelum restart. Pola yang sama dipakai harden.sh.
 jail_belum_dimuat() {
@@ -215,6 +224,8 @@ jail_jalan() {
   return 1
 }
 
+# Berkas diuji dulu di salinan /etc/fail2ban: konfigurasi yang salah membuat seluruh
+# fail2ban gagal start, termasuk jail SSH.
 pasang_jail() {
   local butir dari tujuan salinan cadangan berubah=0
   salinan=$(mktemp -d)
@@ -309,7 +320,10 @@ perintah_naik() {
     edge) naikkan_edge ;;
     *) naikkan_instance "$bagian" ;;
   esac
-  perintah_periksa
+  case $bagian in
+    staging | prod) perintah_periksa "$bagian" ;;
+    *) perintah_periksa ;;
+  esac
 }
 
 # --- Pemeriksaan -------------------------------------------------------------------
@@ -409,8 +423,64 @@ kunci_induk_cocok() {
   [[ $lingkungan == *"\"$(<"$SECRETS_DIR/$1/master.env")\""* ]]
 }
 
+# D-24: nama maupun nilai kunci induk tidak ada di environment runner dan postgres.
+kunci_induk_hanya_di_n8n() {
+  local layanan id lingkungan nilai_kunci
+  nilai_kunci=$(<"$SECRETS_DIR/$1/master.env")
+  nilai_kunci=${nilai_kunci#INTEGRATION_MASTER_KEY=}
+  [[ -n $nilai_kunci ]] || return 1
+  for layanan in runners postgres; do
+    id=$(id_container "$1" "$layanan")
+    [[ -n $id ]] || return 1
+    lingkungan=$(docker inspect -f '{{json .Config.Env}}' "$id") || return 1
+    [[ $lingkungan != *INTEGRATION_MASTER_KEY* && $lingkungan != *"$nilai_kunci"* ]] || return 1
+  done
+}
+
 sql_admin() {
   stack "$1" exec -T postgres psql -X -U postgres -d integration -v ON_ERROR_STOP=1 -Atqc "$2" 2>&1
+}
+
+# sql_admin_berkas <instance> <berkas sql>
+sql_admin_berkas() {
+  stack "$1" exec -T postgres psql -X -U postgres -d integration -v ON_ERROR_STOP=1 -Atq -f - <"$2" 2>&1
+}
+
+# Semua berkas di db/migrations/ tercatat di schema_migrations.
+migrasi_lengkap() {
+  local daftar
+  daftar=$(cd "$INFRA/../db/migrations" && printf '%s\n' *.sql | sed 's/\.sql$//' | paste -sd ,)
+  hasilnya 0 sql_admin "$1" "select count(*) from unnest(string_to_array('$daftar', ',')) as berkas
+    where berkas not in (select version from schema_migrations)"
+}
+
+# D-26, diperiksa dari jawaban n8n sendiri lewat port editor di server, tanpa login.
+# Yang terlihat tanpa login hanya community packages dan API publik; tiga lainnya
+# diperiksa dari environment container.
+fitur_n8n_dimatikan() {
+  local id lingkungan butir pengaturan port
+  id=$(id_container "$1" n8n)
+  [[ -n $id ]] || return 1
+  lingkungan=$(docker inspect -f '{{json .Config.Env}}' "$id") || return 1
+  for butir in COMMUNITY_PACKAGES_ENABLED=false PUBLIC_API_DISABLED=true \
+    PUBLIC_API_SWAGGERUI_DISABLED=true VERSION_NOTIFICATIONS_ENABLED=false \
+    VERSION_NOTIFICATIONS_WHATS_NEW_ENABLED=false TEMPLATES_ENABLED=false; do
+    [[ $lingkungan == *"\"N8N_$butir\""* ]] || return 1
+  done
+  port=$(nilai "$1" EDITOR_PORT)
+  pengaturan=$(curl -s --noproxy '*' -m 15 "http://127.0.0.1:$port/rest/settings") || return 1
+  [[ $pengaturan == *'"communityNodesEnabled":false'* ]] || return 1
+  [[ $(curl -s --noproxy '*' -m 15 -o /dev/null -w '%{http_code}' \
+    "http://127.0.0.1:$port/.well-known/oauth-protected-resource/api/v1") == 404 ]]
+}
+
+# Bedanya (nama tabel dan huruf hak) ditampilkan bila tidak sesuai.
+hak_tabel_sesuai() {
+  local hasil
+  hasil=$(sql_admin_berkas "$1" "$INFRA/postgres/hak-integ-app.sql") || true
+  [[ $hasil == sesuai ]] && return 0
+  printf '       %s\n' "$hasil"
+  return 1
 }
 
 # ditolak <pola pesan> <perintah...>: perintah harus gagal dengan pesan itu.
@@ -579,9 +649,13 @@ uji_blokir() {
     $aturan == *"tcp dport { 80, 443 }"*" drop"* ]]
 }
 
+# perintah_periksa [instance]
+# Argumennya membatasi bagian 8 (pemeriksaan yang bergantung pada versi yang dipasang) ke
+# instance yang baru dinaikkan. Tanpa argumen, keduanya diperiksa.
 perintah_periksa() {
   local instance layanan port domain versi url
-  local -a kurang
+  local -a kurang dinilai=("${INSTANCES[@]}")
+  [[ -z ${1:-} ]] || dinilai=("$1")
   jumlah_gagal=0
   versi=$(git -C "$INFRA" rev-parse --short HEAD 2>/dev/null || echo "tidak diketahui")
   if [[ -n $(git -C "$INFRA" status --porcelain 2>/dev/null || true) ]]; then
@@ -716,6 +790,31 @@ perintah_periksa() {
   # Hanya jumlah. Daftar IP yang diblokir tidak dicetak.
   fail2ban-client status "$JAIL" 2>/dev/null |
     awk -F'\t' '/Total failed|Currently banned/ {sub(/^.*- /, "", $1); print "       " $1, $2}' || true
+
+  judul "8. Paket F0-5: Integration DB, kunci induk, dan fitur n8n"
+  if ((${#dinilai[@]} < ${#INSTANCES[@]})); then
+    printf '       hanya %s yang dinilai; jalankan "periksa" untuk menilai keduanya\n' "${dinilai[*]}"
+  fi
+  for instance in "${dinilai[@]}"; do
+    cek "$instance: kunci induk hanya ada di container n8n (D-24)" \
+      kunci_induk_hanya_di_n8n "$instance"
+    cek "$instance: community packages, API publik, notifikasi, dan template mati (D-26)" \
+      fitur_n8n_dimatikan "$instance"
+    cek "$instance: semua migrasi tercatat di schema_migrations" migrasi_lengkap "$instance"
+    cek "$instance: hak tabel integ_app persis sesuai F0-5" hak_tabel_sesuai "$instance"
+    cek "$instance: integ_app tidak bisa DELETE di failed_events" \
+      ditolak "permission denied for table failed_events" \
+      sql_app "$instance" integration "delete from failed_events where false"
+    cek "$instance: integ_app tidak bisa DROP TABLE failed_events" \
+      ditolak "must be owner of table failed_events" \
+      sql_app "$instance" integration "begin; drop table failed_events; rollback"
+    cek "$instance: integ_app tidak bisa mengubah tabel config" \
+      ditolak "must be owner of table config" \
+      sql_app "$instance" integration "begin; alter table config add column uji int; rollback"
+    cek "$instance: batas sesi integ_app 60 detik, 60 detik, 1 GB (D-31)" \
+      hasilnya "1min 1min 1GB" sql_app "$instance" integration \
+      "select current_setting('statement_timeout') || ' ' || current_setting('idle_in_transaction_session_timeout') || ' ' || current_setting('temp_file_limit')"
+  done
 
   if ((jumlah_gagal > 0)); then
     printf '\nHASIL: %d pemeriksaan GAGAL\n' "$jumlah_gagal"
