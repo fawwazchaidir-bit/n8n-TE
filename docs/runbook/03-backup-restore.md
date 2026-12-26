@@ -326,3 +326,30 @@ sudo rm /etc/cron.d/integrasi-backup
 
 Matikan juga heartbeat di pemantau, supaya tidak terus mengirim alert. Menyalakan lagi:
 `sudo bash /opt/n8n-TE/infra/scripts/backup.sh pasang`.
+
+### Mundur ke commit sebelum F0-8
+
+1. Kalau pernah menjalankan uji pemulihan (bagian 6), jalankan `restore.sh bersihkan` lebih
+   dulu. Skrip itu tidak ada di commit lama.
+2. **Hapus jadwal backup lebih dulu** dengan perintah di atas, lalu matikan heartbeat. Jadwal
+   yang tertinggal akan memanggil skrip yang sudah tidak ada.
+3. Ambil commit lama seperti [runbook 05](05-insiden.md) langkah 1.1 (`16479c1` adalah `main`
+   sebelum F0-8), lalu:
+
+```bash
+sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik
+```
+
+Hasilnya berakhir `HASIL: 2 pemeriksaan GAGAL`, dan itu **wajar** bila keduanya ini:
+
+```text
+       backup_log: S, seharusnya tidak ada di daftar
+GAGAL  staging: hak tabel dan fungsi integ_app persis sesuai daftar
+       backup_log: S, seharusnya tidak ada di daftar
+GAGAL  prod: hak tabel dan fungsi integ_app persis sesuai daftar
+```
+
+Tabel `backup_log` dari migrasi 0005 tetap ada (migrasi tidak dibatalkan), sedangkan commit
+lama tidak mengenalnya. Tidak ada data yang rusak. Baris `PERHATIAN: tercatat di database
+tetapi berkasnya tidak ada: 0005_backup_log` juga wajar. GAGAL selain dua itu harus
+diperiksa.
