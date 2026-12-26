@@ -938,7 +938,7 @@ perintah_periksa() {
   cek "layanan cron aktif" systemctl is-active --quiet cron
   for instance in "${INSTANCES[@]}"; do
     if ikatan_edge_sesuai "$instance" || [[ -z ${1:-} ]]; then
-      cek "jaringan edge_$instance: port tanpa alamat diikat ke 127.0.0.1 (D-29)" \
+      cek "jaringan edge_$instance: port tanpa alamat diikat ke 127.0.0.1 (D-29; dibuat ulang oleh naik tanpa argumen)" \
         ikatan_edge_sesuai "$instance"
     else
       printf 'CATATAN jaringan edge_%s masih memakai bawaan lama; "deploy.sh naik" tanpa argumen membuatnya ulang\n' "$instance"
