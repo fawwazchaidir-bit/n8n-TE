@@ -195,6 +195,7 @@
         }
       },
       "alwaysOutputData": true,
+      "onError": "continueErrorOutput",
       "id": "c02b510b-a3ea-594c-9165-f31783927fd4"
     },
     {
@@ -209,6 +210,98 @@
         -60
       ],
       "id": "45da06f9-ea8e-5b25-8c23-589b4af79cbf"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "8c90ce55-ca89-5aec-8175-6fadb5432bde",
+              "name": "level",
+              "value": "GAGAL",
+              "type": "string"
+            },
+            {
+              "id": "07072e21-6061-539a-9193-e07f7cc7776a",
+              "name": "workflow",
+              "value": "={{ '00-router-' + $('Mulai').first().json.source }}",
+              "type": "string"
+            },
+            {
+              "id": "a1edad13-049f-50c5-8997-23177e3245bf",
+              "name": "event_type",
+              "value": "={{ $('Periksa isi').first().json.event_type }}",
+              "type": "string"
+            },
+            {
+              "id": "5b12c198-fd62-56b8-8af3-2a741734f32e",
+              "name": "ref",
+              "value": "={{ $('Periksa isi').first().json.event_id }}",
+              "type": "string"
+            },
+            {
+              "id": "18dadfa6-cea0-564d-ac7e-4f848ab8f6af",
+              "name": "pesan",
+              "value": "={{ 'event gagal disimpan: ' + ($json.message || (typeof $json.error === 'string' ? $json.error : ($json.error?.description || '').startsWith('Failed query') ? '' : $json.error?.description) || 'cek log n8n dan Integration DB') }}",
+              "type": "string"
+            },
+            {
+              "id": "11c5ec97-cc5a-5f22-8fcf-80f6cdd4b56f",
+              "name": "catat",
+              "value": true,
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Galat simpan",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1760,
+        60
+      ],
+      "id": "d4b8b60c-a5d5-5514-baa6-99ff56b9eb13"
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "00-error-handler",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {}
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "name": "Lapor",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1980,
+        60
+      ],
+      "id": "3105cdba-ee3b-5cb2-bf83-ef9fef3c8e4f"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { status: 500, jawaban: { status: 'error' }, teruskan: false } }];\n"
+      },
+      "name": "Jawab gagal",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2200,
+        60
+      ],
+      "id": "f10692c3-7847-527f-b379-825d8537534f"
     },
     {
       "parameters": {
@@ -321,6 +414,35 @@
         [
           {
             "node": "Diterima",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Galat simpan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Galat simpan": {
+      "main": [
+        [
+          {
+            "node": "Lapor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lapor": {
+      "main": [
+        [
+          {
+            "node": "Jawab gagal",
             "type": "main",
             "index": 0
           }

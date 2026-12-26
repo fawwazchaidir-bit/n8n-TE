@@ -241,7 +241,8 @@ tetapi berkasnya tidak ada` untuk 0003 dan 0004; itu yang diharapkan.
 | Gejala | Periksa |
 | --- | --- |
 | `publish` menolak: kredensial tidak ada | Nama kredensial harus persis. Buat, lalu impor ulang |
-| Router menjawab 500 | Editor, tab **Executions** workflow router. Biasanya password `integ_app` salah |
+| Router menjawab 500 | Editor, tab **Executions** workflow router. Biasanya password `integ_app` salah. Galat router sebelum tanda tangan terbukti memang tidak memicu alert (D-14) |
+| Alert `event gagal disimpan` | Integration DB menolak penyimpanan; sebabnya ada di alert. Pengirim dijawab 500 dan mengirim ulang |
 | Alert tidak masuk | `alert.telegram_chat_id` terisi? Bot masih anggota grup? Lihat eksekusi `00-error-handler` |
 | Alert yang sama tidak terkirim lagi | Memang begitu: kejadian sama dalam 15 menit hanya dihitung |
 | Alert `alert gagal dikirim ke Telegram` | Telegram tidak bisa dihubungi atau token salah. Kejadian berikutnya tetap dikirim |

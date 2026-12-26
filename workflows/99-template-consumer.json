@@ -19,7 +19,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "insert into processed_events (event_id, consumer, status, claimed_at, attempts)\nvalues ($1, $2, 'processing', now(), 1)\non conflict (event_id, consumer) do update\n  set status = 'processing', claimed_at = now(), attempts = processed_events.attempts + 1\n  where processed_events.status = 'failed'\n     or (processed_events.status = 'processing' and processed_events.claimed_at < now() - interval '10 minutes')\nreturning attempts",
+        "query": "insert into processed_events (event_id, consumer, status, claimed_at, attempts)\nvalues ($1, $2, 'processing', now(), 1)\non conflict (event_id, consumer) do update\n  set status = 'processing', claimed_at = now(), attempts = processed_events.attempts + 1\n  where (processed_events.status = 'failed' and not exists (select 1 from failed_events f\n           where f.event_id = processed_events.event_id and f.consumer = processed_events.consumer\n             and f.status in ('pending', 'dead')))\n     or (processed_events.status = 'processing' and processed_events.claimed_at < now() - interval '10 minutes')\nreturning attempts",
         "options": {
           "queryReplacement": "={{ [$json.event_id, $workflow.name] }}"
         }
@@ -100,7 +100,7 @@
     },
     {
       "parameters": {
-        "jsCode": "return [{ json: { event_id: $('Mulai').first().json.event_id, hasil: $input.first().json.status === 'processing' ? 'sedang' : 'sudah' } }];\n"
+        "jsCode": "return [{ json: { event_id: $('Mulai').first().json.event_id, hasil: ['done', 'skipped'].includes($input.first().json.status) ? 'sudah' : 'sedang' } }];\n"
       },
       "name": "Lewati",
       "type": "n8n-nodes-base.code",
@@ -254,6 +254,29 @@
     },
     {
       "parameters": {
+        "operation": "executeQuery",
+        "query": "select coalesce(\n  (select f.payload from failed_events f where f.event_id = $1 and f.consumer = $2 and f.payload is not null\n   order by f.id desc limit 1),\n  (select e.payload from event_inbox e where e.event_id = $1)) as payload",
+        "options": {
+          "queryReplacement": "={{ [$('Mulai').first().json.event_id, $workflow.name] }}"
+        }
+      },
+      "name": "Muat",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1100,
+        -160
+      ],
+      "credentials": {
+        "postgres": {
+          "id": null,
+          "name": "integ_app (Integration DB)"
+        }
+      },
+      "id": "ce606bb0-0859-555a-9ab7-504a5a5aec04"
+    },
+    {
+      "parameters": {
         "conditions": {
           "options": {
             "caseSensitive": true,
@@ -264,7 +287,7 @@
           "conditions": [
             {
               "id": "b306fe21-5f6a-511f-8c3f-22da128a9330",
-              "leftValue": "={{ $json.mode === 'shadow' }}",
+              "leftValue": "={{ $('Mode').first().json.mode === 'shadow' }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -291,7 +314,7 @@
         "operation": "executeQuery",
         "query": "insert into shadow_log (workflow, event_id, would_call, payload) values ($1, $2, $3, $4::jsonb)\nreturning id",
         "options": {
-          "queryReplacement": "={{ [$workflow.name, $('Mulai').first().json.event_id, 'Pekerjaan', JSON.stringify($('Mulai').first().json.payload)] }}"
+          "queryReplacement": "={{ [$workflow.name, $('Mulai').first().json.event_id, 'Pekerjaan', JSON.stringify($('Muat').first().json.payload)] }}"
         }
       },
       "name": "Catat shadow",
@@ -311,7 +334,30 @@
     },
     {
       "parameters": {
-        "jsCode": "// GANTI ISI NODE INI di konsumen asli. Aturannya: kerjakan satu event, dan bila gagal\n// lempar galat dengan pesan TANPA data pribadi (pesan itu disimpan dan dikirim ke alert).\nconst m = $('Mulai').first().json;\nconst data = (m.payload && m.payload.data) || {};\n// Hanya untuk uji F0-6: event dari sumber \"test\" bisa minta digagalkan.\nif (data.simulasi_gagal === true && m.source === 'test') {\n  throw new Error('simulasi kegagalan konsumen uji');\n}\nreturn [{ json: { selesai: true } }];\n"
+        "operation": "executeQuery",
+        "query": "select catat_selesai($1, $2, case when exists (select 1 from failed_events f\n  where f.event_id = $1 and f.consumer = $2 and f.status <> 'resolved') then 'skipped' else 'done' end)",
+        "options": {
+          "queryReplacement": "={{ [$('Mulai').first().json.event_id, $workflow.name] }}"
+        }
+      },
+      "name": "Selesai shadow",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1540,
+        -220
+      ],
+      "credentials": {
+        "postgres": {
+          "id": null,
+          "name": "integ_app (Integration DB)"
+        }
+      },
+      "id": "59d4a186-b44a-5239-b5ec-a368eb6ec8dc"
+    },
+    {
+      "parameters": {
+        "jsCode": "// GANTI ISI NODE INI di konsumen asli. Aturannya: kerjakan satu event, dan bila gagal\n// lempar galat dengan pesan TANPA data pribadi (pesan itu disimpan dan dikirim ke alert).\nconst m = $('Mulai').first().json;\n// Badan event dimuat node \"Muat\", hanya untuk satu event ini.\nconst badan = $('Muat').first().json.payload;\nif (!badan) throw new Error('isi event sudah tidak tersimpan');\nconst data = badan.data || {};\n// Hanya untuk uji F0-6: event dari sumber \"test\" bisa minta digagalkan.\nif (data.simulasi_gagal === true && m.source === 'test') {\n  throw new Error('simulasi kegagalan konsumen uji');\n}\nreturn [{ json: { selesai: true } }];\n"
       },
       "name": "Pekerjaan",
       "type": "n8n-nodes-base.code",
@@ -364,7 +410,7 @@
         "operation": "executeQuery",
         "query": "select failed_id, percobaan, status_akhir from catat_gagal($1, $2, $3, $4::jsonb, $5)",
         "options": {
-          "queryReplacement": "={{ [$env.INTEG_ENV, $('Mulai').first().json.event_id, $workflow.name, JSON.stringify($('Mulai').first().json.payload), $json.error] }}"
+          "queryReplacement": "={{ [$env.INTEG_ENV, $('Mulai').first().json.event_id, $workflow.name, JSON.stringify($('Muat').first().json.payload), $json.error] }}"
         }
       },
       "name": "Catat gagal",
@@ -384,11 +430,51 @@
     },
     {
       "parameters": {
-        "jsCode": "const m = $('Mulai').first().json;\nconst g = $input.first().json;\nreturn [{ json: {\n  level: g.status_akhir === 'dead' ? 'PERLU TINDAKAN' : 'GAGAL',\n  workflow: $workflow.name,\n  event_type: m.event_type || '',\n  ref: m.event_id,\n  pesan: $('Pekerjaan').first().json.error,\n  rincian: 'percobaan ' + g.percobaan,\n} }];\n"
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d7e37917-71a5-57b6-9e0f-48d0213ec795",
+              "name": "level",
+              "value": "={{ $json.status_akhir === 'dead' ? 'PERLU TINDAKAN' : 'GAGAL' }}",
+              "type": "string"
+            },
+            {
+              "id": "a8b01efa-8887-5397-89b2-3f37a8f292ee",
+              "name": "workflow",
+              "value": "={{ $workflow.name }}",
+              "type": "string"
+            },
+            {
+              "id": "71220082-2e78-5001-a60c-0c611d4c72b4",
+              "name": "event_type",
+              "value": "={{ $('Mulai').first().json.event_type || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "d5710426-8217-5ea6-b466-8d326b4ae9d2",
+              "name": "ref",
+              "value": "={{ $('Mulai').first().json.event_id }}",
+              "type": "string"
+            },
+            {
+              "id": "a9ca88fe-a692-5eec-85fe-a419a2b925fd",
+              "name": "pesan",
+              "value": "={{ $('Pekerjaan').first().json.error }}",
+              "type": "string"
+            },
+            {
+              "id": "f804d289-9585-5243-9920-25cf23f27653",
+              "name": "rincian",
+              "value": "={{ 'percobaan ' + $json.percobaan }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
       },
       "name": "Susun lapor",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
       "position": [
         1760,
         100
@@ -520,7 +606,7 @@
       "main": [
         [
           {
-            "node": "Shadow?",
+            "node": "Muat",
             "type": "main",
             "index": 0
           }
@@ -528,6 +614,17 @@
         [
           {
             "node": "Catat lewati",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Muat": {
+      "main": [
+        [
+          {
+            "node": "Shadow?",
             "type": "main",
             "index": 0
           }
@@ -567,7 +664,18 @@
       "main": [
         [
           {
-            "node": "Selesai",
+            "node": "Selesai shadow",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Selesai shadow": {
+      "main": [
+        [
+          {
+            "node": "Hasil selesai",
             "type": "main",
             "index": 0
           }

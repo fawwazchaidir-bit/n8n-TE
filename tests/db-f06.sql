@@ -43,7 +43,9 @@ begin
     ('UJI-TEMPO', 'uji', '{}', 'pending', now() - interval '1 minute'),
     ('UJI-KOSONG', 'uji', null, 'pending', now() - interval '1 minute'),
     ('UJI-NANTI', 'uji', '{}', 'pending', now() + interval '1 hour');
-  assert (select array_agg(event_id) = array['UJI-TEMPO'] from ambil_ulang('staging')), 'ambil_ulang pertama';
+  update failed_events set payload = '{"source":"test","event_type":"test.ping","data":{}}' where event_id = 'UJI-TEMPO';
+  assert (select array_agg(event_id || ' ' || source || ' ' || event_type) = array['UJI-TEMPO test test.ping']
+    from ambil_ulang('staging')), 'ambil_ulang pertama';
   assert not exists (select 1 from ambil_ulang('staging')), 'ambil_ulang kedua';
   assert (select round(extract(epoch from next_attempt_at - now()) / 60) = 10 and status = 'retrying'
     from failed_events where event_id = 'UJI-TEMPO'), 'sewa retry';
@@ -108,13 +110,13 @@ begin
 end
 $$;
 
--- ambil_ulang mengambil paling banyak 50 baris per putaran.
+-- ambil_ulang mengambil paling banyak 20 baris per putaran.
 do $$
 begin
   insert into failed_events (event_id, consumer, payload, status, next_attempt_at)
   select 'UJI-BANYAK-' || n, 'uji-banyak', '{}', 'pending', now() - interval '1 minute'
-  from generate_series(1, 60) n;
-  assert (select count(*) = 50 from ambil_ulang('staging')), 'batas 50 per putaran';
+  from generate_series(1, 30) n;
+  assert (select count(*) = 20 from ambil_ulang('staging')), 'batas 20 per putaran';
   assert (select count(*) = 10 from ambil_ulang('staging')), 'sisanya di putaran berikut';
 end
 $$;
@@ -126,6 +128,8 @@ begin
   insert into failed_events (event_id, consumer, payload, status, next_attempt_at)
   values ('UJI-OFF', '99-template-consumer', '{}', 'pending', now() - interval '1 minute');
   assert not exists (select 1 from ambil_ulang('staging') a where a.event_id = 'UJI-OFF'), 'mode off dilewati';
+  update config set value = '"shadow"' where key = 'mode.99-template-consumer' and env = 'staging';
+  assert not exists (select 1 from ambil_ulang('staging') a where a.event_id = 'UJI-OFF'), 'mode shadow menunggu';
   update config set value = '"live"' where key = 'mode.99-template-consumer' and env = 'staging';
   assert exists (select 1 from ambil_ulang('staging') a where a.event_id = 'UJI-OFF'), 'mode live diambil';
 end

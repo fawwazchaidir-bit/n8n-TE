@@ -48,7 +48,8 @@ keseragaman itu.
 | --- | --- | --- | --- | --- |
 | `99-template-consumer` | Dipanggil `00-dispatcher` (event `test.ping`) dan `00-retry-failed` | Integration DB | `live` di staging, `off` di produksi | `mode.99-template-consumer` = `off` (event dicatat `skipped`) |
 
-`99-template-consumer` adalah pola baku untuk konsumen baru: salin, ganti node "Pekerjaan",
+`99-template-consumer` adalah pola baku untuk konsumen baru. Ia dipanggil hanya dengan
+`event_id`, `source`, dan `event_type`; badannya dimuat node "Muat". Salin, ganti node "Pekerjaan",
 tambahkan barisnya di peta `event_type` pada `00-dispatcher`, dan isi baris
 `mode.<kode konsumen>` untuk kedua environment lewat migrasi baru. Tanpa baris itu (atau
 nilainya bukan `off`, `shadow`, `live`) konsumen berhenti dengan galat, supaya event tidak
@@ -58,9 +59,9 @@ diam-diam dilewati. Node pekerjaan harus melempar galat dengan pesan tanpa data 
 
 | Workflow | Pemicu | Sistem yang dipanggil | Cara mematikan (darurat) |
 | --- | --- | --- | --- |
-| `00-error-handler` | Galat workflow lain (Error Trigger), atau dipanggil untuk melapor | Integration DB, Telegram | Unpublish. Sesudah itu galat tidak tercatat dan tidak ada alert |
-| `00-dispatcher` | Tiap 2 menit, dan dipanggil router sesudah menjawab 202 | Integration DB, konsumen | Unpublish. Event tetap tersimpan `received` dan diteruskan saat diaktifkan lagi |
-| `00-retry-failed` | Tiap 15 menit | Integration DB, konsumen | Unpublish. Baris gagal menunggu di `failed_events` |
+| `00-error-handler` | Galat workflow lain (Error Trigger), atau dipanggil untuk melapor. Galat router sebelum 202 sengaja tidak dicatat (D-14) | Integration DB, Telegram | Unpublish. Sesudah itu galat tidak tercatat dan tidak ada alert |
+| `00-dispatcher` | Tiap 2 menit (paling banyak 20 per jenis event), dan dipanggil router sesudah menjawab 202 | Integration DB, konsumen | Unpublish. Event tetap tersimpan `received` dan diteruskan saat diaktifkan lagi |
+| `00-retry-failed` | Tiap 15 menit, paling banyak 20 baris. Konsumen `off` atau `shadow` dilewati | Integration DB, konsumen | Unpublish. Baris gagal menunggu di `failed_events` |
 | `00-housekeeping` | Harian 03.00 WIB | Integration DB | Unpublish. Retensi berhenti berjalan |
 | `00-daily-summary` | Harian 07.00 WIB | Integration DB, Telegram (lewat `00-error-handler`) | Unpublish |
 
@@ -70,7 +71,7 @@ Pustaka tidak punya mode. Mematikannya dilakukan dengan mematikan pemanggilnya.
 
 | Workflow | Pemicu | Sistem yang dipanggil | Cara mematikan | Isi |
 | --- | --- | --- | --- | --- |
-| `lib-router` | Dipanggil keenam `00-router-*` | Integration DB, `lib-fms1-verify` | Matikan router pemanggilnya | Urutan lengkap router: mode, tanda tangan, sumber, amplop, simpan |
+| `lib-router` | Dipanggil keenam `00-router-*` | Integration DB, `lib-fms1-verify`, `00-error-handler` (galat simpan) | Matikan router pemanggilnya | Urutan lengkap router: mode, tanda tangan, sumber, amplop, simpan |
 | `lib-fms1-verify` | Dipanggil `lib-router` | Integration DB | Matikan router | Timestamp, klien aktif, IP, tanda tangan, nonce sekali pakai |
 | `lib-fms1-sign` | Belum dipanggil (fase B) | Tidak ada | Tidak perlu | Menandatangani permintaan keluar |
 | `lib-normalize-phone` | Belum dipanggil | Tidak ada | Tidak perlu | `08xx` dan `+62` menjadi `62...`, 10–15 digit, selain itu `null` |

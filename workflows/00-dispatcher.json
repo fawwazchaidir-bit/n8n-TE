@@ -39,7 +39,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "select event_id, source, event_type, payload from event_inbox\nwhere status = 'received'\n  and case when $1 = '' then received_at < now() - interval '2 minutes' else event_id = $1 end\norder by received_at, event_id\nlimit 50",
+        "query": "select event_id, source, event_type from (\n  select event_id, source, event_type, received_at,\n         row_number() over (partition by event_type order by received_at, event_id) as urut\n  from event_inbox\n  where status = 'received'\n    and case when $1 = '' then received_at < now() - interval '2 minutes' else event_id = $1 end\n) antrean\nwhere urut <= 20\norder by received_at, event_id",
         "options": {
           "queryReplacement": "={{ [$json.event_id || ''] }}"
         }
@@ -145,7 +145,7 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
-        1100,
+        1320,
         -160
       ],
       "credentials": {
@@ -158,13 +158,53 @@
     },
     {
       "parameters": {
-        "jsCode": "return $input.all().map((i) => ({ json: {\n  level: 'GAGAL',\n  workflow: $workflow.name,\n  event_type: '',\n  ref: '',\n  pesan: 'konsumen tidak bisa dijalankan: ' + String(i.json.error || 'sebab tidak diketahui'),\n  catat: true,\n} }));\n"
+        "assignments": {
+          "assignments": [
+            {
+              "id": "78408274-dbb2-534e-8351-d683ec2bb7d6",
+              "name": "level",
+              "value": "GAGAL",
+              "type": "string"
+            },
+            {
+              "id": "130da6bd-2ca0-5eec-88b8-2834a22ef54a",
+              "name": "workflow",
+              "value": "={{ $workflow.name }}",
+              "type": "string"
+            },
+            {
+              "id": "d2c3880f-2c16-5aa7-b22c-294d71f0f4e1",
+              "name": "event_type",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "ffffffa1-4ccf-5a95-8eb2-ef75aa8eebaf",
+              "name": "ref",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "6153e7d7-759e-531d-ac6e-2782f3a080d6",
+              "name": "pesan",
+              "value": "={{ 'konsumen tidak bisa dijalankan: ' + ($json.message || (typeof $json.error === 'string' ? $json.error : $json.error?.description) || 'sebab tidak diketahui') }}",
+              "type": "string"
+            },
+            {
+              "id": "044a02f5-d48e-5315-a34c-fb15d473e3c0",
+              "name": "catat",
+              "value": true,
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
       },
       "name": "Konsumen rusak",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
       "position": [
-        1100,
+        1320,
         -20
       ],
       "id": "d9759500-0da7-5db9-bbbc-13a08626427c"
@@ -190,7 +230,7 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.3,
       "position": [
-        1320,
+        1540,
         -20
       ],
       "id": "25a0ba04-73fa-5c22-84db-5a656c9bd885"

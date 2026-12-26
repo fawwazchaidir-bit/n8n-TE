@@ -518,12 +518,23 @@ perencana ada di PR.
   batas, kelebihannya antre sebelum badannya dibaca, semua dijawab 401, dan n8n tidak mati;
   event sah ikut antre (sekitar 100 detik dalam uji itu, dengan CPU staging 0,5). Ini bukan
   rate limit, yang tetap ditunda (D-14, D-40): banjir masih memperlambat event sah dan
-  memakai disk sampai data eksekusinya dihapus n8n.
-- Galat pemulihan crash (`did not finish`, `out-of-memory`) pada `00-router-*` diabaikan
-  `00-error-handler`: tidak diketahui apakah tanda tangannya sudah terbukti (D-14). Matinya
-  n8n sendiri baru ketahuan lewat `monitor.sh` (F0-7).
-- Dispatcher dan retry mengambil paling banyak 50 baris per putaran, supaya tumpukan event
-  tidak dimuat sekaligus ke memori.
+  memakai disk sampai data eksekusinya dihapus n8n. Batas ini hanya berlaku untuk pemicu;
+  sub-workflow tidak dibatasi. Uji 300 event sah 900 KB serentak di batas memori staging:
+  tanpa restart, yang tersimpan dikerjakan tepat sekali, tetapi memori n8n sempat 908 MiB
+  dari 1 GiB dan 34 pengirim melewati batas waktu 280 detik.
+- Galat pada `00-router-*` tidak ditulis ke database dan tidak memicu alert, kecuali di node
+  "Ke dispatcher" (hanya jalan sesudah 202). Galat lain bisa terjadi sebelum tanda tangan
+  terbukti dan bisa dipicu siapa pun: unggahan terputus, n8n mati di tengah eksekusi,
+  `lib-router` sedang diimpor ulang (D-14). Galat penyimpanan ke `event_inbox`, yang terjadi
+  sesudah tanda tangan terbukti, dilaporkan `lib-router` sendiri dan dijawab 500. Matinya n8n
+  baru ketahuan lewat `monitor.sh` (F0-7).
+- Dispatcher dan retry tidak memegang badan event, hanya ID, sumber, dan jenisnya. Konsumen
+  memuat badannya sendiri sesudah mengklaim, satu per eksekusi. Dalam uji, memuat banyak
+  badan sekaligus mematikan task runner (120 event 250 KB) atau n8n sendiri (20 badan 860 KB
+  berisi banyak objek kecil) di setiap putaran, sehingga semuanya macet.
+- Dispatcher mengambil paling banyak 20 per jenis event per putaran, retry 20 baris. Kuota per
+  jenis membuat satu konsumen yang mati tidak menahan jenis lain. Event baru tetap diteruskan
+  saat itu juga; angka ini hanya membatasi laju menguras tumpukan.
 - Mode `shadow` pada router diperlakukan sama dengan `live` (terima dan simpan). Perbedaan
   shadow dan live ada di konsumen.
 - Daftar IP klien (`allowed_ips`) memakai entri terakhir `X-Forwarded-For`, yaitu alamat yang
@@ -542,13 +553,19 @@ perencana ada di PR.
   tercatat gagal. Kalau Integration DB tidak bisa dihubungi, alert dari n8n tidak bisa
   dikirim; itu ditangani `monitor.sh` di F0-7.
 - Konsumen yang gagal langsung diserahkan ke `00-retry-failed` (inbox `dispatched`), supaya
-  dispatcher tidak mengulangnya sebelum jadwal. Konsumen yang dimatikan di tengah putaran
-  retry tidak menutup barisnya; barisnya menunggu sampai aktif lagi. Di mode `shadow`, retry
-  menulis `shadow_log` lalu menutup baris, sama seperti event baru.
+  dispatcher tidak mengulangnya sebelum jadwal. Baris gagal milik konsumen bermode `off`
+  atau `shadow` tidak diambil retry; menunggu sampai `live`, karena jalur shadow tidak
+  mengerjakan apa pun.
+- **Klaim D-12 diperketat untuk baris `failed`.** SQL D-12 membolehkan baris `failed` diklaim
+  siapa pun. Dua putaran dispatcher yang tumpang tindih (daftar basi) lalu mengulang event
+  yang baru gagal di luar jadwal dan menghabiskan jatah percobaannya. Template konsumen
+  menambah satu syarat: baris `failed` tidak bisa diklaim selama `failed_events`-nya
+  `pending` atau `dead`. Sewa 10 menit tidak berubah. Diajukan di PR.
 - Waktu retry berikutnya dibulatkan ke menit, supaya tidak meleset satu putaran 15 menit.
-- Unggahan terputus, apa pun jenis kontennya, membuat eksekusi galat di node Webhook.
-  `00-error-handler` mengabaikan galat di node itu: kalau tidak, siapa pun bisa menulis
-  `failed_events` dan memicu alert tanpa tanda tangan (bertentangan dengan D-14).
+- Unggahan terputus, apa pun jenis kontennya, membuat eksekusi galat di node Webhook. Ini
+  salah satu sebab galat router tidak dicatat (lihat di atas).
+- Keluaran galat (`continueErrorOutput`) menyalin item masukannya, termasuk badan event.
+  Karena itu node sesudahnya yang menyusun laporan memakai node Set, bukan Code node.
 - Referensi kredensial tanpa kunci `id` bisa terikat diam-diam ke kredensial lain yang
   sejenis. Semua workflow menulis `"id": null` dan CI memeriksanya.
 - Impor ulang mematikan workflow yang diimpor. Setiap impor diikuti publish ulang sesuai
@@ -582,7 +599,7 @@ Di workflow dan migrasi (bukan di `config`):
 | 32 tingkat | Kedalaman amplop paling banyak | Baru, diajukan di PR |
 | pangkat 30 | Pangkat angka paling besar di amplop | Baru, diajukan di PR |
 | 10 eksekusi | Webhook dan jadwal serentak per instance (`N8N_CONCURRENCY`) | Baru, diajukan di PR |
-| 50 baris | Paling banyak per putaran dispatcher dan retry | Baru, diajukan di PR |
+| 20 baris | Per jenis event per putaran dispatcher, dan per putaran retry | Baru, diajukan di PR |
 | 300 karakter | Panjang pesan galat di alert | Baru, diajukan di PR |
 | 100 dan 3500 karakter | Panjang jenis event dan seluruh alert (batas Telegram 4096) | Baru, diajukan di PR |
 | teks berkutip ≥ 25 karakter, deret angka ≥ 9 karakter | Disamarkan di alert (penyaring data pribadi) | Baru, diajukan di PR |

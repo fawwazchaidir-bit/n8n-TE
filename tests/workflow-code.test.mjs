@@ -178,22 +178,58 @@ test('alert yang sangat panjang dipotong di bawah batas Telegram', () => {
   assert.equal(Array.from(ringkasan.teks.replace(/&(amp|lt|gt);/g, 'x')).length, 3500);
 });
 
-test('unggahan terputus di Webhook router tidak ditindaklanjuti; galat lain ya', () => {
-  const galat = (wf, node) => jalankan('00-error-handler', 'Dari galat', {
-    masuk: [{ workflow: { name: wf }, execution: { id: '1', lastNodeExecuted: node, error: { message: 'x' } } }],
+test('galat router sebelum tanda tangan terbukti tidak menulis apa pun', () => {
+  const galat = (wf, node, message = 'x') => jalankan('00-error-handler', 'Dari galat', {
+    masuk: [{ workflow: { name: wf }, execution: { id: '1', lastNodeExecuted: node, error: { message } } }],
   });
+  // Unggahan terputus, lib-router sedang tidak aktif, n8n mati di tengah eksekusi.
   assert.deepEqual(galat('00-router-web', 'Webhook'), []);
-  assert.equal(galat('00-router-web', 'Proses')[0].catat, true);
-  assert.equal(galat('00-dispatcher', 'Webhook').length, 1);
+  assert.deepEqual(galat('00-router-test', 'Proses', 'Workflow is not active and cannot be executed.'), []);
+  assert.deepEqual(galat('00-router-test', 'Proses', 'Workflow did not finish, possible out-of-memory issue'), []);
+  // "Ke dispatcher" hanya jalan sesudah 202; workflow selain router selalu dilaporkan.
+  assert.equal(galat('00-router-test', 'Ke dispatcher')[0].catat, true);
+  assert.equal(galat('00-dispatcher', 'Webhook')[0].catat, true);
 });
 
-test('pemulihan sesudah n8n mati tidak menulis apa pun untuk router, tetapi ya untuk yang lain', () => {
-  const galat = (wf) => jalankan('00-error-handler', 'Dari galat', {
-    masuk: [{ workflow: { name: wf }, execution: { id: '1', lastNodeExecuted: 'Proses',
-      error: { message: 'Workflow did not finish, possible out-of-memory issue' } } }],
+test('galat penyimpanan dilaporkan lib-router sendiri, dan pengirim dijawab 500', () => {
+  const lib = JSON.parse(readFileSync(new URL('../workflows/lib-router.json', import.meta.url)));
+  const tujuan = (dari, keluaran) => lib.connections[dari].main[keluaran].map((c) => c.node);
+  assert.deepEqual(tujuan('Simpan', 1), ['Galat simpan']);
+  assert.deepEqual(tujuan('Galat simpan', 0), ['Lapor']);
+  assert.equal(lib.nodes.find((n) => n.name === 'Lapor').parameters.workflowId.value, '00-error-handler');
+  assert.equal(jalankan('lib-router', 'Jawab gagal', { masuk: [{}] })[0].status, 500);
+});
+
+// ---- konsumen, dispatcher, retry ----
+
+test('event yang tidak diklaim hanya dianggap sudah bila done atau skipped', () => {
+  const hasil = (status) => jalankan('99-template-consumer', 'Lewati', {
+    masuk: [{ status }], lain: { Mulai: { event_id: SAH.event_id } },
+  })[0].hasil;
+  for (const status of ['done', 'skipped']) assert.equal(hasil(status), 'sudah', status);
+  // "failed" milik antrean retry: menganggapnya selesai akan menutup kegagalan tanpa dikerjakan.
+  for (const status of ['processing', 'failed', undefined]) assert.equal(hasil(status), 'sedang', String(status));
+});
+
+const bacaWorkflow = (nama) => JSON.parse(readFileSync(new URL(`../workflows/${nama}.json`, import.meta.url)));
+
+test('dispatcher dan retry tidak pernah memegang badan event', () => {
+  // Badan puluhan event sekaligus menghabiskan memori n8n; konsumen memuatnya satu per satu.
+  for (const nama of ['00-dispatcher', '00-retry-failed']) {
+    assert.doesNotMatch(JSON.stringify(bacaWorkflow(nama).nodes), /payload/, nama);
+  }
+});
+
+test('konsumen memuat badan sendiri, dan tidak menandai selesai bila badannya hilang', () => {
+  const kerja = (payload) => jalankan('99-template-consumer', 'Pekerjaan', {
+    lain: { Mulai: { event_id: SAH.event_id, source: 'test' }, Muat: { payload } },
   });
-  assert.deepEqual(galat('00-router-test'), []);
-  assert.equal(galat('00-dispatcher')[0].catat, true);
+  assert.deepEqual(kerja(SAH), [{ selesai: true }]);
+  // Retensi mengosongkan payload sesudah 90 hari.
+  assert.throws(() => kerja(null), /tidak tersimpan/);
+  assert.throws(() => kerja({ ...SAH, data: { simulasi_gagal: true } }), /simulasi/);
+  const wf = bacaWorkflow('99-template-consumer');
+  assert.deepEqual(wf.connections.Muat.main[0].map((c) => c.node), ['Shadow?']);
 });
 
 // ---- pustaka ----

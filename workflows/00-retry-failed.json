@@ -26,7 +26,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "select event_id, consumer, payload from ambil_ulang($1)",
+        "query": "select event_id, consumer, source, event_type from ambil_ulang($1)",
         "options": {
           "queryReplacement": "={{ [$env.INTEG_ENV] }}"
         }
@@ -45,19 +45,6 @@
         }
       },
       "id": "ef3f49d7-df13-5e87-9dbd-a1ee55fca2d2"
-    },
-    {
-      "parameters": {
-        "jsCode": "return $input.all().map((i) => ({ json: {\n  event_id: i.json.event_id,\n  consumer: i.json.consumer,\n  payload: i.json.payload,\n  source: (i.json.payload && i.json.payload.source) || '',\n  event_type: (i.json.payload && i.json.payload.event_type) || '',\n} }));\n"
-      },
-      "name": "Siapkan",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        440,
-        0
-      ],
-      "id": "bbebc095-3195-5804-8d91-464472de9acd"
     },
     {
       "parameters": {
@@ -91,7 +78,7 @@
         "operation": "executeQuery",
         "query": "select catat_selesai($1, $2, 'done') where $3 = 'sudah'",
         "options": {
-          "queryReplacement": "={{ [$json.event_id, $('Siapkan').item.json.consumer, $json.hasil] }}"
+          "queryReplacement": "={{ [$json.event_id, $('Ambil').item.json.consumer, $json.hasil] }}"
         }
       },
       "name": "Tutup yang sudah selesai",
@@ -111,11 +98,51 @@
     },
     {
       "parameters": {
-        "jsCode": "return $input.all().map((i) => ({ json: {\n  level: 'GAGAL',\n  workflow: $workflow.name,\n  event_type: '',\n  ref: '',\n  pesan: 'konsumen tidak bisa dijalankan: ' + String(i.json.error || 'sebab tidak diketahui'),\n  catat: true,\n} }));\n"
+        "assignments": {
+          "assignments": [
+            {
+              "id": "78408274-dbb2-534e-8351-d683ec2bb7d6",
+              "name": "level",
+              "value": "GAGAL",
+              "type": "string"
+            },
+            {
+              "id": "130da6bd-2ca0-5eec-88b8-2834a22ef54a",
+              "name": "workflow",
+              "value": "={{ $workflow.name }}",
+              "type": "string"
+            },
+            {
+              "id": "d2c3880f-2c16-5aa7-b22c-294d71f0f4e1",
+              "name": "event_type",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "ffffffa1-4ccf-5a95-8eb2-ef75aa8eebaf",
+              "name": "ref",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "6153e7d7-759e-531d-ac6e-2782f3a080d6",
+              "name": "pesan",
+              "value": "={{ 'konsumen tidak bisa dijalankan: ' + ($json.message || (typeof $json.error === 'string' ? $json.error : $json.error?.description) || 'sebab tidak diketahui') }}",
+              "type": "string"
+            },
+            {
+              "id": "044a02f5-d48e-5315-a34c-fb15d473e3c0",
+              "name": "catat",
+              "value": true,
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
       },
       "name": "Konsumen rusak",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
       "position": [
         880,
         100
@@ -162,17 +189,6 @@
       ]
     },
     "Ambil": {
-      "main": [
-        [
-          {
-            "node": "Siapkan",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Siapkan": {
       "main": [
         [
           {

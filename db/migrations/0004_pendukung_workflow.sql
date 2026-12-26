@@ -160,9 +160,11 @@ $$;
 
 -- Baris yang jatuh tempo untuk 00-retry-failed. Status retrying memakai sewa 10 menit,
 -- sama dengan klaim D-12: kalau eksekusi retry mati di tengah, baris diambil lagi.
--- Konsumen yang modenya off dilewati: barisnya menunggu, bukan dianggap selesai.
+-- Badan event tidak ikut dikembalikan: konsumen memuatnya sendiri, satu per eksekusi.
+-- Konsumen yang modenya off atau shadow dilewati: barisnya menunggu sampai live, bukan
+-- dianggap selesai.
 create function ambil_ulang(p_env text)
-returns table (failed_id bigint, event_id text, consumer text, payload jsonb, percobaan int)
+returns table (failed_id bigint, event_id text, consumer text, source text, event_type text, percobaan int)
 language sql
 set search_path = public, pg_temp
 as $$
@@ -173,13 +175,15 @@ as $$
     where g.status in ('pending', 'retrying') and g.next_attempt_at <= now()
       and g.payload is not null and g.event_id is not null
       and not exists (select 1 from config c
-                      where c.key = 'mode.' || g.consumer and c.env = p_env and c.value = '"off"'::jsonb)
+                      where c.key = 'mode.' || g.consumer and c.env = p_env
+                        and c.value in ('"off"'::jsonb, '"shadow"'::jsonb))
     order by g.next_attempt_at, g.id
-    limit 50
+    limit 20
     for update skip locked
   ) as jatuh_tempo
   where f.id = jatuh_tempo.id
-  returning f.id, f.event_id, f.consumer, f.payload, f.attempts
+  returning f.id, f.event_id, f.consumer, coalesce(f.payload ->> 'source', ''),
+    coalesce(f.payload ->> 'event_type', ''), f.attempts
 $$;
 
 -- Galat workflow di luar pekerjaan konsumen (dilaporkan 00-error-handler). Tidak diulang
