@@ -300,20 +300,28 @@ ikatan_edge_sesuai() {
   [[ $(docker network inspect -f "{{index .Options \"$IKAT_BAWAAN\"}}" "edge_$1" 2>/dev/null) == 127.0.0.1 ]]
 }
 
+buat_jaringan_edge() {
+  docker network inspect "edge_$1" >/dev/null 2>&1 ||
+    docker network create -o "$IKAT_BAWAAN=127.0.0.1" "edge_$1" >/dev/null
+}
+
 # Jaringan yang dibuat sebelum F0-7 tetap memakai alamat bawaan lama, juga sesudah
 # daemon.json diubah, jadi dibuat ulang sekali. Container yang menempel dihapus dulu (datanya
-# di volume, tidak ikut terhapus), lalu dibuat lagi oleh "naik".
+# di volume, tidak ikut terhapus). Dikerjakan untuk satu instance saja, tepat sebelum instance
+# itu dinaikkan, dan Caddy langsung dinyalakan lagi: kalau staging gagal, produksi tidak
+# tersentuh dan tetap terjangkau.
 buat_ulang_jaringan_edge() {
-  local instance
-  for instance in "${INSTANCES[@]}"; do
-    docker network inspect "edge_$instance" >/dev/null 2>&1 || continue
-    ! ikatan_edge_sesuai "$instance" || continue
-    info "Membuat ulang jaringan edge_$instance (D-29). Caddy dan n8n $instance terputus sebentar."
-    stack edge rm -sf caddy
-    stack "$instance" rm -sf n8n
-    docker network rm "edge_$instance" >/dev/null ||
-      info "edge_$instance masih dipakai, dibiarkan. Periksa: docker network inspect edge_$instance"
-  done
+  local instance=$1
+  docker network inspect "edge_$instance" >/dev/null 2>&1 || return 0
+  ! ikatan_edge_sesuai "$instance" || return 0
+  info "Membuat ulang jaringan edge_$instance (D-29). Caddy dan n8n $instance terputus sebentar."
+  stack edge rm -sf caddy
+  stack "$instance" rm -sf n8n
+  docker network rm "edge_$instance" >/dev/null ||
+    info "edge_$instance masih dipakai, dibiarkan. Periksa: docker network inspect edge_$instance"
+  buat_jaringan_edge "$instance"
+  siapkan_log_akses
+  stack edge up -d
 }
 
 naikkan_edge() {
@@ -351,16 +359,15 @@ perintah_naik() {
   done
   caddyfile_sah >/dev/null ||
     gagal "infra/caddy/Caddyfile tidak sah (pesan di atas). Tidak ada yang diubah."
-  # Hanya pada "naik" penuh: Caddy dan kedua n8n pasti dinyalakan lagi sesudahnya.
-  [[ $bagian != semua ]] || buat_ulang_jaringan_edge
-  for instance in "${INSTANCES[@]}"; do
-    docker network inspect "edge_$instance" >/dev/null 2>&1 ||
-      docker network create -o "$IKAT_BAWAAN=127.0.0.1" "edge_$instance" >/dev/null
-  done
+  for instance in "${INSTANCES[@]}"; do buat_jaringan_edge "$instance"; done
   pasang_monitor
   case $bagian in
     semua)
-      for instance in "${INSTANCES[@]}"; do naikkan_instance "$instance"; done
+      # Membuat ulang jaringan hanya pada "naik" penuh, satu instance demi satu instance.
+      for instance in "${INSTANCES[@]}"; do
+        buat_ulang_jaringan_edge "$instance"
+        naikkan_instance "$instance"
+      done
       naikkan_edge
       ;;
     edge) naikkan_edge ;;

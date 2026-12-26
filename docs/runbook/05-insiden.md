@@ -73,8 +73,11 @@ sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik
 satu putaran pemantauan, lalu memeriksa semuanya. Harus berakhir
 `HASIL: semua pemeriksaan lolos`.
 
-Pertama kali sejak F0-7, `naik` juga membuat ulang jaringan edge (D-29), jadi Caddy dan
-kedua n8n terputus sekitar satu menit. Pakai `naik` tanpa argumen.
+Pertama kali sejak F0-7, `naik` juga membuat ulang jaringan edge (D-29), satu per satu:
+staging dulu, produksi hanya kalau staging berhasil. Tiap n8n terputus sekitar satu menit,
+dan Caddy sebentar pada tiap giliran. Pakai `naik` tanpa argumen. Kalau berhenti dengan
+`GAGAL` atau sambungan SSH putus di tengah jalan, masuk lagi dan jalankan `naik` sekali
+lagi; datanya aman di volume.
 
 ### 1.5 Telegram di n8n produksi (D-48)
 
