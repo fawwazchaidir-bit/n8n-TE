@@ -178,6 +178,9 @@ Harus berakhir `HASIL: pemulihan lolos`. Salin keluarannya untuk bukti, lalu:
 sudo bash /opt/n8n-TE/infra/scripts/restore.sh bersihkan
 ```
 
+`bersihkan` juga menghapus dump yang belum terenkripsi kalau pemulihan putus di tengah, jadi
+untuk mengulang, kirim lagi dump-nya. Selalu jalankan, juga sesudah uji yang gagal.
+
 Alert `[STAGING]` selama uji itu wajar, diikuti `PULIH` sesudah dibersihkan.
 
 ## 7. Pemulihan sungguhan (server rusak)

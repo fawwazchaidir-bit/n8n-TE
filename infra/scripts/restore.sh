@@ -68,7 +68,7 @@ cek_berkas() {
 }
 
 uji() {
-  local folder=${1:-} env kunci db berkas tabel harapan nyata n peserta
+  local folder=${1:-} env kunci="" db berkas tabel harapan nyata n peserta
   ((EUID == 0)) || [[ -n ${INTEGRASI_RESTORE:-} ]] || gagal "Jalankan dengan sudo."
   [[ -n $folder && -d $folder ]] || gagal "Sebutkan folder berisi manifest.txt, n8n.dump, dan integration.dump."
   ! compgen -G "$folder/*.age" >/dev/null ||
@@ -89,7 +89,8 @@ uji() {
     read -rsp "Kunci enkripsi n8n $env dari password manager (tidak tampil): " kunci
     printf '\n'
   else
-    IFS= read -r kunci || kunci=""
+    # read gagal bila masukan tidak diakhiri baris baru, tetapi isinya tetap terbaca.
+    IFS= read -r kunci || true
   fi
   [[ $kunci =~ ^[0-9a-f]{64}$ ]] || gagal "Kunci enkripsi harus 64 karakter heksa. Tidak ada yang diubah."
 
@@ -101,6 +102,8 @@ uji() {
   printf '%s' "$kunci" >"$RESTORE_RAHASIA/n8n_encryption_key"
   chmod 444 "$RESTORE_RAHASIA/n8n_encryption_key"
   unset kunci
+  # Dicatat supaya "bersihkan" bisa membuang dump polos kalau pemulihan putus di tengah.
+  readlink -f "$folder" >"$RESTORE_RAHASIA/folder"
 
   # RAM VPS tidak cukup untuk staging dan restore-test sekaligus (F0-8).
   if [[ -n $(staging ps -q --status running n8n 2>/dev/null) ]]; then
@@ -189,6 +192,7 @@ uji() {
 
 bersihkan() {
   ((EUID == 0)) || [[ -n ${INTEGRASI_RESTORE:-} ]] || gagal "Jalankan dengan sudo."
+  local folder
   info "Menghapus project $PROYEK beserta datanya"
   # Berkas rahasia sementara tidak perlu ada untuk menghapus.
   dc down -v --remove-orphans || gagal "Project $PROYEK tidak bisa dihapus."
@@ -196,8 +200,12 @@ bersihkan() {
     info "Menyalakan staging lagi"
     staging start >/dev/null || gagal "Staging tidak bisa dinyalakan. Jalankan: sudo bash $INFRA/scripts/deploy.sh naik staging"
   fi
+  if [[ -s $RESTORE_RAHASIA/folder ]]; then
+    folder=$(<"$RESTORE_RAHASIA/folder")
+    rm -f -- "$folder/n8n.dump" "$folder/integration.dump"
+  fi
   rm -rf -- "$RESTORE_RAHASIA"
-  printf 'Bersih. Hapus juga folder kiriman di server kalau masih ada (runbook 03).\n'
+  printf 'Bersih. Tidak ada dump polos yang ditinggalkan.\n'
 }
 
 case ${1:-} in

@@ -270,6 +270,19 @@ test('restore.sh menolak berkas terenkripsi dan berkas yang tidak cocok, sebelum
   assert.equal(u.baca('docker-panggilan'), '');
 });
 
+test('restore.sh bersihkan membuang dump polos yang tertinggal, manifest dibiarkan', (t) => {
+  const u = lingkungan(t);
+  mkdirSync(join(u.d, 'pulih'));
+  mkdirSync(join(u.d, 'restore'));
+  for (const f of ['n8n.dump', 'integration.dump', 'manifest.txt']) u.tulis(`pulih/${f}`, 'x');
+  u.tulis('restore/folder', `${join(u.d, 'pulih')}\n`);
+  const h = u.jalan('restore.sh', 'bersihkan');
+  assert.equal(h.kode, 0, h.keluar);
+  assert.deepEqual(u.daftar('pulih'), ['manifest.txt']);
+  assert.ok(!existsSync(join(u.d, 'restore')));
+  assert.match(u.baca('docker-panggilan'), /down -v --remove-orphans/);
+});
+
 test('restore: satu jaringan tertutup, tanpa port, dan workflow dimatikan sebelum n8n', () => {
   const compose = readFileSync(join(AKAR, 'infra/docker-compose.restore.yml'), 'utf8');
   assert.doesNotMatch(compose, /^\s*ports:/m);
