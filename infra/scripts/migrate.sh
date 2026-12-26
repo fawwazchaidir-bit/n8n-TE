@@ -5,8 +5,8 @@
 #   bash infra/scripts/migrate.sh                     psql biasa memakai variabel PG* (CI)
 #
 # Berjalan sebagai integ_owner. Satu berkas satu transaksi, dicatat di schema_migrations,
-# dan berkas yang sudah tercatat tidak dijalankan lagi. Karena itu berkas migrasi tidak
-# boleh memuat BEGIN, COMMIT, atau ROLLBACK. Aman diulang.
+# dan berkas yang sudah tercatat tidak dijalankan lagi. Perintah transaksi (BEGIN, COMMIT,
+# ROLLBACK, END) dan perintah psql (\...) di berkas migrasi membuatnya gagal. Aman diulang.
 set -euo pipefail
 
 INFRA=$(dirname "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")")
@@ -15,7 +15,7 @@ readonly MIGRASI=$INFRA/../db/migrations
 export SECRETS_DIR=${SECRETS_DIR:-/etc/integrasi}
 
 # Nilai dari shell tidak boleh menimpa berkas konfigurasi instance.
-unset INSTANCE N8N_DOMAIN EDITOR_PORT EDITOR_URL N8N_IMAGE RUNNERS_IMAGE POSTGRES_IMAGE \
+unset INSTANCE INTEG_ENV N8N_DOMAIN EDITOR_PORT EDITOR_URL N8N_IMAGE RUNNERS_IMAGE POSTGRES_IMAGE \
   N8N_CPUS N8N_MEMORY RUNNER_CPUS RUNNER_MEMORY POSTGRES_CPUS POSTGRES_MEMORY \
   COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_PROFILES COMPOSE_ENV_FILES
 
@@ -45,49 +45,18 @@ shopt -s nullglob
 berkas=("$MIGRASI"/*.sql)
 ((${#berkas[@]} > 0)) || gagal "Tidak ada berkas migrasi di db/migrations/."
 
-# Perintah yang membuka atau mengakhiri transaksi, di awal berkas atau sesudah titik koma.
-readonly PERINTAH_TRANSAKSI='(^|;)[[:space:]]*(commit|rollback|abort|start[[:space:]]+transaction|end([[:space:]]+(work|transaction))?[[:space:]]*;|begin([[:space:]]+(work|transaction|isolation|read)[^;]*)?[[:space:]]*;)'
-
-# Isi berkas tanpa komentar, string, dan badan $$...$$, dijadikan satu baris. Dengan begitu
-# "begin" dan "end" milik blok plpgsql atau CASE tidak dikira perintah transaksi.
-# \047 adalah tanda petik tunggal.
-hanya_perintah() {
-  awk '
-    {
-      sisa = $0
-      while (sisa != "") {
-        if (tutup != "") {
-          i = index(sisa, tutup)
-          if (!i) break
-          sisa = substr(sisa, i + length(tutup))
-          tutup = ""
-        } else if (match(sisa, /--|\/\*|\047|\$([A-Za-z_][A-Za-z_0-9]*)?\$/)) {
-          tanda = substr(sisa, RSTART, RLENGTH)
-          hasil = hasil substr(sisa, 1, RSTART - 1) " "
-          sisa = substr(sisa, RSTART + RLENGTH)
-          if (tanda == "--") break
-          tutup = tanda == "/*" ? "*/" : tanda
-        } else {
-          hasil = hasil sisa
-          break
-        }
-      }
-      hasil = hasil " "
-    }
-    END { print hasil }
-  ' "$1"
-}
-
-# Semua berkas diperiksa dulu, sebelum satu pun dijalankan.
+# Semua berkas diperiksa dulu, sebelum satu pun dijalankan. Isi berkas dibungkus tanda
+# kutip dolar bertag acak (lihat di bawah), jadi tag itu tidak boleh ada di dalamnya.
+pembatas="n8nte_$(od -An -tx4 -N4 /dev/urandom | tr -d ' \n')"
+readonly pembatas
 nomor=""
 for jalur in "${berkas[@]}"; do
   nama=$(basename "$jalur" .sql)
   [[ $nama =~ ^([0-9]{4})_[a-z0-9_]+$ ]] || gagal "Nama migrasi harus NNNN_nama.sql: $nama.sql"
   [[ ${BASH_REMATCH[1]} != "$nomor" ]] || gagal "Nomor migrasi ganda: ${BASH_REMATCH[1]}"
   nomor=${BASH_REMATCH[1]}
-  bersih=$(hanya_perintah "$jalur") || gagal "Tidak bisa membaca $nama.sql."
-  ! grep -iqE "$PERINTAH_TRANSAKSI" <<<"$bersih" ||
-    gagal "$nama.sql memuat perintah transaksi. Pelari sudah membungkus tiap berkas."
+  [[ -r $jalur ]] || gagal "Tidak bisa membaca $nama.sql."
+  ! grep -qF "$pembatas" "$jalur" || gagal "$nama.sql memuat tag pembungkus. Ulangi."
 done
 
 # Pemilik tabel menentukan hak integ_app, jadi peran dan database harus tepat.
@@ -96,6 +65,12 @@ siapa=$(sambung -Atqc "select current_user || '@' || current_database()") ||
 [[ $siapa == integ_owner@integration ]] ||
   gagal "Harus berjalan sebagai integ_owner di database integration, bukan $siapa."
 
+# Isi berkas tidak dibaca psql sebagai naskah, tetapi dikirim utuh sebagai teks untuk
+# EXECUTE di server. Dengan begitu Postgres sendiri yang menolak COMMIT, ROLLBACK, dan END
+# di dalam berkas (termasuk yang tersembunyi di blok DO atau prosedur), dan perintah psql
+# seperti \q atau \! menjadi galat sintaks biasa (temuan m-1 audit F0-5). Sesudah tiap
+# berkas, versinya dipastikan benar-benar tercatat.
+#
 # Naskah disusun utuh dulu, baru dikirim: kalau berkas gagal dibaca, tidak ada yang sampai
 # ke database. Isi berkas dan pencatatannya ada di dalam \if ... \endif, sehingga aliran
 # yang terputus di tengah dibatalkan, bukan di-commit separuh.
@@ -120,24 +95,21 @@ select exists (select 1 from public.schema_migrations where version = :'versi') 
 \if :sudah
 \echo 'sudah ada  ' :versi
 \else
-select pg_current_xact_id() as transaksi \gset
 SQL
+    printf 'do $%s_blok$ begin execute $%s_isi$\n' "$pembatas" "$pembatas"
     printf '%s\n' "$isi"
+    printf '$%s_isi$; end $%s_blok$;\n' "$pembatas" "$pembatas"
     cat <<'SQL'
-;
--- Nomor transaksi berubah berarti berkasnya mengakhiri transaksinya sendiri.
-select pg_current_xact_id() = :'transaksi'::xid8 as utuh \gset
-\if :utuh
 insert into public.schema_migrations (version) values (:'versi');
 \echo 'dijalankan ' :versi
-\else
-do $$ begin raise exception 'berkas migrasi mengakhiri transaksinya sendiri'; end $$;
-\endif
 \endif
 SQL
   ) || gagal "Tidak bisa menyusun naskah untuk $nama."
   printf '%s\n' "$naskah" | sambung -q -v versi="$nama" --single-transaction -f - ||
-    gagal "Migrasi $nama gagal (baris ERROR di atas). Satu berkas satu transaksi, jadi berkas itu tidak tersimpan, kecuali ada peringatan \"there is no transaction in progress\"."
+    gagal "Migrasi $nama gagal (baris ERROR di atas). Satu berkas satu transaksi, jadi berkas itu tidak tersimpan."
+  tercatat=$(printf "select count(*) from public.schema_migrations where version = :'versi';\n" |
+    sambung -Atq -v versi="$nama" -f -) || gagal "Tidak bisa memeriksa catatan $nama."
+  [[ $tercatat == 1 ]] || gagal "$nama.sql selesai tetapi tidak tercatat di schema_migrations."
 done
 
 # Versi yang tercatat tanpa berkas berarti kode di server lebih lama daripada databasenya.

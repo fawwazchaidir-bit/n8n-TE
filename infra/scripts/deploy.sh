@@ -29,8 +29,8 @@ readonly BERKAS_FAIL2BAN=(
 )
 
 # Nilai dari shell tidak boleh menimpa berkas konfigurasi instance.
-unset INSTANCE N8N_DOMAIN EDITOR_PORT EDITOR_URL N8N_IMAGE RUNNERS_IMAGE POSTGRES_IMAGE \
-  N8N_CPUS N8N_MEMORY RUNNER_CPUS RUNNER_MEMORY POSTGRES_CPUS POSTGRES_MEMORY \
+unset INSTANCE INTEG_ENV N8N_DOMAIN EDITOR_PORT EDITOR_URL N8N_IMAGE RUNNERS_IMAGE POSTGRES_IMAGE \
+  N8N_CPUS N8N_MEMORY N8N_CONCURRENCY RUNNER_CPUS RUNNER_MEMORY POSTGRES_CPUS POSTGRES_MEMORY \
   COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_PROFILES COMPOSE_ENV_FILES
 
 info() { printf '==> %s\n' "$*"; }
@@ -454,6 +454,24 @@ migrasi_lengkap() {
     where berkas not in (select version from schema_migrations)"
 }
 
+# Apakah container n8n berjalan dengan variabel persis ini.
+lingkungan_n8n_memuat() {
+  local id lingkungan
+  id=$(id_container "$1" n8n)
+  [[ -n $id ]] || return 1
+  lingkungan=$(docker inspect -f '{{json .Config.Env}}' "$id") || return 1
+  [[ $lingkungan == *"\"$2\""* ]]
+}
+
+# D-46: modul mcp-registry mati menurut n8n sendiri. Tanpa login, alamatnya dijawab 404;
+# saat modulnya hidup dijawab 401.
+mcp_registry_mati() {
+  local port
+  port=$(nilai "$1" EDITOR_PORT)
+  [[ $(curl -s --noproxy '*' -m 15 -o /dev/null -w '%{http_code}' \
+    "http://127.0.0.1:$port/rest/mcp-registry/servers") == 404 ]]
+}
+
 # D-26, diperiksa dari jawaban n8n sendiri lewat port editor di server, tanpa login.
 # Yang terlihat tanpa login hanya community packages dan API publik; tiga lainnya
 # diperiksa dari environment container.
@@ -801,7 +819,7 @@ perintah_periksa() {
     cek "$instance: community packages, API publik, notifikasi, dan template mati (D-26)" \
       fitur_n8n_dimatikan "$instance"
     cek "$instance: semua migrasi tercatat di schema_migrations" migrasi_lengkap "$instance"
-    cek "$instance: hak tabel integ_app persis sesuai F0-5" hak_tabel_sesuai "$instance"
+    cek "$instance: hak tabel dan fungsi integ_app persis sesuai daftar" hak_tabel_sesuai "$instance"
     cek "$instance: integ_app tidak bisa DELETE di failed_events" \
       ditolak "permission denied for table failed_events" \
       sql_app "$instance" integration "delete from failed_events where false"
@@ -814,6 +832,21 @@ perintah_periksa() {
     cek "$instance: batas sesi integ_app 60 detik, 60 detik, 1 GB (D-31)" \
       hasilnya "1min 1min 1GB" sql_app "$instance" integration \
       "select current_setting('statement_timeout') || ' ' || current_setting('idle_in_transaction_session_timeout') || ' ' || current_setting('temp_file_limit')"
+  done
+
+  judul "9. Paket F0-6: workflow dasar dan autentikasi"
+  for instance in "${dinilai[@]}"; do
+    cek "$instance: modul mcp-registry dimatikan (D-46)" mcp_registry_mati "$instance"
+    cek "$instance: INTEG_ENV sama dengan berkas instance" \
+      lingkungan_n8n_memuat "$instance" "INTEG_ENV=$(nilai "$instance" INTEG_ENV)"
+    cek "$instance: batas eksekusi serentak sama dengan berkas instance" \
+      lingkungan_n8n_memuat "$instance" "N8N_CONCURRENCY_PRODUCTION_LIMIT=$(nilai "$instance" N8N_CONCURRENCY)"
+    cek "$instance: tidak ada baris mode untuk workflow sistem (D-44)" \
+      hasilnya 0 sql_app "$instance" integration \
+      "select count(*) from config where key ~ '^mode\.00-(error-handler|retry-failed|dispatcher|housekeeping|daily-summary)$'"
+    cek "$instance: integ_app tidak bisa DELETE di event_inbox (D-43)" \
+      ditolak "permission denied for table event_inbox" \
+      sql_app "$instance" integration "delete from event_inbox where false"
   done
 
   if ((jumlah_gagal > 0)); then

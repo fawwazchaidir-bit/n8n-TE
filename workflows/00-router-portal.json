@@ -1,0 +1,205 @@
+{
+  "id": "00-router-portal",
+  "name": "00-router-portal",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "in/portal",
+        "responseMode": "responseNode",
+        "options": {
+          "binaryData": true
+        }
+      },
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "e484e721-113c-547f-a14d-9299d1d46824",
+      "id": "db954868-ee36-5775-afe9-8335a1dd98bf"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Semua yang diperiksa diambil dari header dan byte mentah badan. Node Webhook (versi 1, \"Binary\n// File\") tidak mengurai badan: byte mentahnya ada di binary \"data\", dan $json.body kosong.\nconst item = $input.first();\nconst header = item.json.headers || {};\n// Header yang dikirim dua kali digabung n8n dengan \", \": dianggap tidak ada.\nconst satu = (nama) => {\n  const v = header[nama];\n  return typeof v === 'string' && !v.includes(', ') ? v : '';\n};\nconst badan = item.binary && item.binary.data\n  ? await this.helpers.getBinaryDataBuffer(0, 'data')\n  : Buffer.alloc(0);\n// Entri terakhir X-Forwarded-For adalah alamat yang dilihat Caddy.\nconst xff = String(header['x-forwarded-for'] || '').split(',');\n\nreturn [{ json: {\n  source: $workflow.name.replace('00-router-', ''),\n  content_type: String(header['content-type'] || ''),\n  ada_query: Object.keys(item.json.query || {}).length > 0,\n  key_id: satu('x-fms-key'),\n  timestamp: satu('x-fms-timestamp'),\n  nonce: satu('x-fms-nonce'),\n  signature: satu('x-fms-signature'),\n  idempotency_key: satu('idempotency-key'),\n  ip: xff[xff.length - 1].trim() || null,\n  body_b64: badan.toString('base64'),\n} }];\n"
+      },
+      "name": "Siapkan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "id": "e5331233-3d64-5bc1-92d5-fe550823e649"
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "lib-router",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {}
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "name": "Proses",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        440,
+        0
+      ],
+      "alwaysOutputData": true,
+      "id": "c810a3ef-cbaf-5381-bbb0-cf0bf7264c02"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.jawaban || { status: 'error' }) }}",
+        "options": {
+          "responseCode": "={{ $json.status || 500 }}"
+        }
+      },
+      "name": "Jawab",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        660,
+        0
+      ],
+      "id": "ed93f002-2b5e-5c81-b0e0-1426d8443bbc"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "85a101c1-6fac-59cf-aab4-8f858d163ed0",
+              "leftValue": "={{ $json.teruskan === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Teruskan?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        0
+      ],
+      "id": "13ad9973-de2a-5981-871a-02650a384e97"
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "00-dispatcher",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {}
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "name": "Ke dispatcher",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1100,
+        -60
+      ],
+      "id": "f139a09a-3d35-59d6-8c5d-afa194ca85e2"
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Siapkan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Siapkan": {
+      "main": [
+        [
+          {
+            "node": "Proses",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Proses": {
+      "main": [
+        [
+          {
+            "node": "Jawab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Jawab": {
+      "main": [
+        [
+          {
+            "node": "Teruskan?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Teruskan?": {
+      "main": [
+        [
+          {
+            "node": "Ke dispatcher",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "00-error-handler"
+  },
+  "pinData": {}
+}

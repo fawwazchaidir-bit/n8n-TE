@@ -1,0 +1,237 @@
+{
+  "id": "00-retry-failed",
+  "name": "00-retry-failed",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/15 * * * *"
+            }
+          ]
+        }
+      },
+      "name": "Tiap 15 menit",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "f1b8d6ec-d6a3-5187-bd60-14f7010a32ea"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select event_id, consumer, source, event_type from ambil_ulang($1)",
+        "options": {
+          "queryReplacement": "={{ [$env.INTEG_ENV] }}"
+        }
+      },
+      "name": "Ambil",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": null,
+          "name": "integ_app (Integration DB)"
+        }
+      },
+      "id": "ef3f49d7-df13-5e87-9dbd-a1ee55fca2d2"
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "={{ $json.consumer }}",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {}
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "name": "Ulangi",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        660,
+        0
+      ],
+      "onError": "continueErrorOutput",
+      "id": "3c14172b-3117-5e51-aca0-f6c88dc23b15"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select catat_selesai($1, $2, 'done') where $3 = 'sudah'",
+        "options": {
+          "queryReplacement": "={{ [$json.event_id, $('Ambil').item.json.consumer, $json.hasil] }}"
+        }
+      },
+      "name": "Tutup yang sudah selesai",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        880,
+        -80
+      ],
+      "credentials": {
+        "postgres": {
+          "id": null,
+          "name": "integ_app (Integration DB)"
+        }
+      },
+      "id": "2d47c064-fe5c-5280-bcfc-f691cec30dd7"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "78408274-dbb2-534e-8351-d683ec2bb7d6",
+              "name": "level",
+              "value": "GAGAL",
+              "type": "string"
+            },
+            {
+              "id": "130da6bd-2ca0-5eec-88b8-2834a22ef54a",
+              "name": "workflow",
+              "value": "={{ $workflow.name }}",
+              "type": "string"
+            },
+            {
+              "id": "d2c3880f-2c16-5aa7-b22c-294d71f0f4e1",
+              "name": "event_type",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "ffffffa1-4ccf-5a95-8eb2-ef75aa8eebaf",
+              "name": "ref",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "6153e7d7-759e-531d-ac6e-2782f3a080d6",
+              "name": "pesan",
+              "value": "={{ 'konsumen tidak bisa dijalankan: ' + ($json.message || (typeof $json.error === 'string' ? $json.error : $json.error?.description) || 'sebab tidak diketahui') }}",
+              "type": "string"
+            },
+            {
+              "id": "044a02f5-d48e-5315-a34c-fb15d473e3c0",
+              "name": "catat",
+              "value": true,
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Konsumen rusak",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        880,
+        100
+      ],
+      "id": "d9d31240-42da-5439-bcd4-3a741b10816a"
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "00-error-handler",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {}
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "name": "Lapor rusak",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1100,
+        100
+      ],
+      "id": "027e603d-9abf-591d-80be-f69027fc7d2f"
+    }
+  ],
+  "connections": {
+    "Tiap 15 menit": {
+      "main": [
+        [
+          {
+            "node": "Ambil",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ambil": {
+      "main": [
+        [
+          {
+            "node": "Ulangi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ulangi": {
+      "main": [
+        [
+          {
+            "node": "Tutup yang sudah selesai",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Konsumen rusak",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Konsumen rusak": {
+      "main": [
+        [
+          {
+            "node": "Lapor rusak",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "00-error-handler"
+  },
+  "pinData": {}
+}

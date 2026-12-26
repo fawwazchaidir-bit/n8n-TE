@@ -1,0 +1,50 @@
+{
+  "id": "lib-build-envelope",
+  "name": "lib-build-envelope",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "name": "Mulai",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "d131a475-7210-5c6d-95b3-edb9423451b0"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Membentuk amplop event v1 (D-10) dengan event_id ULID baru.\n// Masukan: event_type, data, dan opsional source, event_version, occurred_at, correlation.\nconst crypto = require('crypto');\nconst HURUF = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';\n\nfunction ulid(milidetik) {\n  let sisa = milidetik;\n  let depan = '';\n  for (let i = 0; i < 10; i += 1) {\n    depan = HURUF[sisa % 32] + depan;\n    sisa = Math.floor(sisa / 32);\n  }\n  return depan + Array.from(crypto.randomBytes(16), (b) => HURUF[b % 32]).join('');\n}\n\n// Waktu Jakarta (UTC+7, tanpa waktu musim panas).\nconst jakarta = (milidetik) => new Date(milidetik + 7 * 3600000).toISOString().slice(0, 19) + '+07:00';\n\nreturn $input.all().map((item) => {\n  const m = item.json;\n  if (typeof m.event_type !== 'string' || !/^[a-z]+(\\.[a-z_]+)+$/.test(m.event_type)) {\n    throw new Error('event_type tidak sah');\n  }\n  const sekarang = Date.now();\n  const amplop = {\n    event_id: ulid(sekarang),\n    event_type: m.event_type,\n    event_version: m.event_version || 1,\n    source: m.source || 'n8n',\n    occurred_at: m.occurred_at || jakarta(sekarang),\n    data: m.data || {},\n  };\n  if (m.correlation) amplop.correlation = m.correlation;\n  const body = JSON.stringify(amplop);\n  return { json: { event_id: amplop.event_id, envelope: amplop, body, body_b64: Buffer.from(body).toString('base64') } };\n});\n"
+      },
+      "name": "Bentuk",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "id": "b71904e8-b0e9-5a4b-b69a-fabbd57d7021"
+    }
+  ],
+  "connections": {
+    "Mulai": {
+      "main": [
+        [
+          {
+            "node": "Bentuk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

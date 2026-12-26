@@ -71,6 +71,14 @@ services:
       N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
       N8N_VERSION_NOTIFICATIONS_WHATS_NEW_ENABLED: "false"
       N8N_TEMPLATES_ENABLED: "false"
+      # D-46: modul ini yang membuat n8n memanggil api.n8n.io/api/mcp-servers sesudah start.
+      N8N_DISABLED_MODULES: mcp-registry
+      # Eksekusi webhook dan jadwal yang berjalan serentak dibatasi; sisanya antre (badannya
+      # sudah dibaca dan disimpan ke disk). Tanpa ini, banjir permintaan tanpa tanda tangan
+      # menghabiskan memori n8n. Sub-workflow tidak ikut dihitung.
+      N8N_CONCURRENCY_PRODUCTION_LIMIT: ${N8N_CONCURRENCY:?}
+      # Dibaca Code node: baris config yang dipakai, dan label [STAGING] di alert (D-48).
+      INTEG_ENV: ${INTEG_ENV:?}
       EXECUTIONS_DATA_SAVE_ON_SUCCESS: none
       EXECUTIONS_DATA_SAVE_ON_ERROR: all
       EXECUTIONS_DATA_PRUNE: "true"

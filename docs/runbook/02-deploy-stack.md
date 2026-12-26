@@ -2,9 +2,8 @@
 
 Untuk pemilik atau admin. Hasil akhirnya: dua instance n8n (produksi dan staging)
 berjalan di belakang Caddy, editor hanya bisa dibuka lewat SSH tunnel, dan akun owner
-keduanya sudah dibuat. 2FA (MFA) untuk akun owner wajib aktif sebelum kredensial asli
-pertama dimasukkan ke n8n, atau paling lambat saat UAT Fase 0, mana yang lebih dulu
-(D-32 di `docs/KEPUTUSAN.md`).
+keduanya sudah dibuat. 2FA (MFA) untuk akun owner wajib aktif paling lambat saat UAT
+Fase 0 (keputusan pemilik 26 Des 2026, `docs/KEPUTUSAN.md`).
 
 ## Susunan
 
@@ -26,7 +25,7 @@ yang masuk repo.
 - [ ] Password manager kantor siap menyimpan, terpisah untuk produksi dan staging:
       kunci enkripsi n8n, kunci induk integrasi, empat password Postgres, token runner,
       serta password dan kode pemulihan akun owner.
-- [ ] Aplikasi authenticator di HP (untuk 2FA; boleh menyusul, batasnya di D-32).
+- [ ] Aplikasi authenticator di HP (untuk 2FA; boleh menyusul, paling lambat saat UAT Fase 0).
 - [ ] Browser Chrome, Edge, atau Firefox. Safari tidak bisa dipakai untuk editor lewat
       tunnel.
 
@@ -121,9 +120,9 @@ Lakukan di kedua instance, dengan password yang berbeda.
 1. Buka alamatnya, isi email, nama, dan password di halaman pembuatan owner. Simpan
    password di password manager.
 
-Langkah 2 sampai 6 mengaktifkan 2FA. Boleh ditunda, tetapi wajib selesai sebelum
-kredensial asli pertama dimasukkan ke n8n, atau paling lambat saat UAT Fase 0, mana yang
-lebih dulu (D-32).
+Langkah 2 sampai 6 mengaktifkan 2FA. Boleh ditunda, tetapi wajib selesai paling lambat
+saat UAT Fase 0 (keputusan pemilik 26 Des 2026). Memasukkan kredensial sebelum itu boleh,
+termasuk kredensial Telegram staging di paket F0-6.
 
 2. Buka `/settings/personal` (misalnya `http://localhost:5678/settings/personal`).
 3. Di bagian **Security**, pada **Two-factor authentication (2FA)**, klik **Enable 2FA**.
@@ -305,9 +304,8 @@ sudo bash /opt/n8n-TE/infra/scripts/deploy.sh periksa
 ### Kalau migrasi gagal
 
 Satu berkas migrasi adalah satu transaksi: kalau gagal, berkas itu tidak tersimpan dan
-berkas sesudahnya tidak dijalankan. Pengecualiannya berkas yang memuat `COMMIT` sendiri
-(ditandai peringatan `there is no transaction in progress`). Jangan memperbaiki database
-dengan tangan. Salin pesan `GAGAL` dan baris `ERROR` ke PR, lalu tunggu perbaikan.
+berkas sesudahnya tidak dijalankan. Jangan memperbaiki database dengan tangan. Salin pesan
+`GAGAL` dan baris `ERROR` ke PR, lalu tunggu perbaikan.
 
 Kalau pesannya `kunci migrasi dipegang sesi lain` dan tetap begitu sesudah diulang, lihat
 sesi pemegangnya (ganti `staging` dengan `prod` bila perlu), lalu salin keluarannya ke PR:
@@ -322,9 +320,10 @@ Menjalankan migrasi saja, tanpa menyentuh container (aman diulang):
 sudo bash /opt/n8n-TE/infra/scripts/migrate.sh staging
 ```
 
-Aturan menulis migrasi (developer): berkas baru `NNNN_nama.sql`, tanpa `BEGIN` atau
-`COMMIT`, dan tabel baru ditambahkan ke `infra/postgres/hak-integ-app.sql`. Berkas yang
-sudah pernah dijalankan tidak diubah.
+Aturan menulis migrasi (developer): berkas baru `NNNN_nama.sql` berisi SQL biasa, tanpa
+perintah transaksi (`BEGIN`, `COMMIT`, `ROLLBACK`, `END`) dan tanpa perintah psql (`\...`).
+Keduanya membuat migrasi gagal tanpa menyimpan apa pun. Tabel atau fungsi baru ditambahkan
+ke `infra/postgres/hak-integ-app.sql`. Berkas yang sudah pernah dijalankan tidak diubah.
 
 ### Mematikan atau membatalkan F0-5
 
@@ -346,6 +345,12 @@ batas itu yang bermasalah, cabut per instance (ganti `prod` dengan `staging` bil
 ```bash
 sudo docker compose --env-file /opt/n8n-TE/infra/instance/prod.conf -f /opt/n8n-TE/infra/docker-compose.yml exec -T postgres psql -U postgres -c 'ALTER ROLE integ_app RESET ALL'
 ```
+
+## Workflow dasar dan autentikasi (paket F0-6)
+
+Langkah memasang di staging, mengisi kredensial, menguji, dan mematikannya ada di
+[runbook 06](06-workflow-staging.md). Migrasi F0-6 ikut berjalan lewat `deploy.sh naik`
+seperti migrasi sebelumnya.
 
 ## Operasional sehari-hari
 

@@ -1,0 +1,78 @@
+# Workflow
+
+Satu berkas JSON per workflow, nama berkas = kode workflow = ID workflow di n8n.
+Status aktif per environment ada di [`manifest.json`](manifest.json) (D-44, D-49).
+
+- Di F0-6 workflow hanya dipasang di **staging** (D-50). Produksi menyusul di F0-9.
+- `config.mode` hanya untuk router dan konsumen. Workflow sistem selalu aktif (D-44).
+- Pustaka (`lib-*`) tidak punya pemicu sendiri dan tidak punya mode: dimatikan bersama
+  pemanggilnya.
+- Mematikan workflow di n8n: buka workflow di editor, klik **Unpublish**.
+
+## Kredensial (nama persis, dibuat di n8n, tidak pernah di repo)
+
+| Nama kredensial | Jenis | Dipakai oleh |
+| --- | --- | --- |
+| `integ_app (Integration DB)` | Postgres | Semua workflow yang menyentuh Integration DB |
+| `Telegram Integrasi` | Telegram API | `00-error-handler` |
+
+Chat ID grup Telegram disimpan di tabel `config` (`alert.telegram_chat_id`), bukan di
+workflow.
+
+## Daftar
+
+Cara mengubah mode (ganti `staging`, kode, dan nilainya):
+
+```sql
+update config set value = '"off"', updated_at = now(), updated_by = 'nama Anda'
+where key = 'mode.00-router-test' and env = 'staging';
+```
+
+### Router event masuk
+
+| Workflow | Pemicu | Sistem yang dipanggil | Mode di F0-6 | Cara mematikan |
+| --- | --- | --- | --- | --- |
+| `00-router-test` | `POST /webhook/in/test` | Integration DB | `live` di staging, `off` di produksi | `mode.00-router-test` = `off` (jawaban 503), atau Unpublish |
+| `00-router-web` | `POST /webhook/in/web` | Integration DB | `off` | Sama, dengan `mode.00-router-web` |
+| `00-router-lms` | `POST /webhook/in/lms` | Integration DB | `off` | Sama, dengan `mode.00-router-lms` |
+| `00-router-teone` | `POST /webhook/in/teone` | Integration DB | `off` | Sama, dengan `mode.00-router-teone` |
+| `00-router-finance` | `POST /webhook/in/finance` | Integration DB | `off` | Sama, dengan `mode.00-router-finance` |
+| `00-router-portal` | `POST /webhook/in/portal` | Integration DB | `off` | Sama, dengan `mode.00-router-portal` |
+
+Keenamnya identik selain nama sumbernya. Logikanya ada di `lib-router`, dan CI memeriksa
+keseragaman itu.
+
+### Konsumen
+
+| Workflow | Pemicu | Sistem yang dipanggil | Mode di F0-6 | Cara mematikan |
+| --- | --- | --- | --- | --- |
+| `99-template-consumer` | Dipanggil `00-dispatcher` (event `test.ping`) dan `00-retry-failed` | Integration DB | `live` di staging, `off` di produksi | `mode.99-template-consumer` = `off` (event dicatat `skipped`) |
+
+`99-template-consumer` adalah pola baku untuk konsumen baru. Ia dipanggil hanya dengan
+`event_id`, `source`, dan `event_type`; badannya dimuat node "Muat". Salin, ganti node "Pekerjaan",
+tambahkan barisnya di peta `event_type` pada `00-dispatcher`, dan isi baris
+`mode.<kode konsumen>` untuk kedua environment lewat migrasi baru. Tanpa baris itu (atau
+nilainya bukan `off`, `shadow`, `live`) konsumen berhenti dengan galat, supaya event tidak
+diam-diam dilewati. Node pekerjaan harus melempar galat dengan pesan tanpa data pribadi.
+
+### Workflow sistem (selalu aktif, D-44)
+
+| Workflow | Pemicu | Sistem yang dipanggil | Cara mematikan (darurat) |
+| --- | --- | --- | --- |
+| `00-error-handler` | Galat workflow lain (Error Trigger), atau dipanggil untuk melapor. Galat router sebelum 202 sengaja tidak dicatat (D-14) | Integration DB, Telegram | Unpublish. Sesudah itu galat tidak tercatat dan tidak ada alert |
+| `00-dispatcher` | Tiap 2 menit (paling banyak 20 per jenis event), dan dipanggil router sesudah menjawab 202 | Integration DB, konsumen | Unpublish. Event tetap tersimpan `received` dan diteruskan saat diaktifkan lagi |
+| `00-retry-failed` | Tiap 15 menit, paling banyak 20 baris. Konsumen `off` atau `shadow` dilewati | Integration DB, konsumen | Unpublish. Baris gagal menunggu di `failed_events` |
+| `00-housekeeping` | Harian 03.00 WIB | Integration DB | Unpublish. Retensi berhenti berjalan |
+| `00-daily-summary` | Harian 07.00 WIB | Integration DB, Telegram (lewat `00-error-handler`) | Unpublish |
+
+### Pustaka
+
+Pustaka tidak punya mode. Mematikannya dilakukan dengan mematikan pemanggilnya.
+
+| Workflow | Pemicu | Sistem yang dipanggil | Cara mematikan | Isi |
+| --- | --- | --- | --- | --- |
+| `lib-router` | Dipanggil keenam `00-router-*` | Integration DB, `lib-fms1-verify`, `00-error-handler` (galat simpan) | Matikan router pemanggilnya | Urutan lengkap router: mode, tanda tangan, sumber, amplop, simpan |
+| `lib-fms1-verify` | Dipanggil `lib-router` | Integration DB | Matikan router | Timestamp, klien aktif, IP, tanda tangan, nonce sekali pakai |
+| `lib-fms1-sign` | Belum dipanggil (fase B) | Tidak ada | Tidak perlu | Menandatangani permintaan keluar |
+| `lib-normalize-phone` | Belum dipanggil | Tidak ada | Tidak perlu | `08xx` dan `+62` menjadi `62...`, 10–15 digit, selain itu `null` |
+| `lib-build-envelope` | Belum dipanggil | Tidak ada | Tidak perlu | Membentuk amplop event v1 dengan `event_id` ULID |

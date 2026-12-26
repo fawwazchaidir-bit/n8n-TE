@@ -1,0 +1,457 @@
+{
+  "id": "lib-router",
+  "name": "lib-router",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "name": "Mulai",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "5bed6d7d-bc82-5f9f-90e3-10199f535dbb"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select value #>> '{}' as mode from config where key = 'mode.00-router-' || $1 and env = $2",
+        "options": {
+          "queryReplacement": "={{ [$json.source, $env.INTEG_ENV] }}"
+        }
+      },
+      "name": "Mode",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": null,
+          "name": "integ_app (Integration DB)"
+        }
+      },
+      "alwaysOutputData": true,
+      "id": "ce6f7c15-b4da-5123-98f3-94fe877f945d"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "67a87cac-170f-5d0f-970b-08086cb363c2",
+              "leftValue": "={{ ['live', 'shadow'].includes($json.mode) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Router aktif?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "id": "a61eda03-b954-549d-a90e-9c5c9aa9bd9b"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { simpan: false, status: 503, jawaban: { status: 'off' }, teruskan: false } }];\n"
+      },
+      "name": "Mati",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        180
+      ],
+      "id": "29c55531-3fd8-593e-aeb2-fa760a0025e4"
+    },
+    {
+      "parameters": {
+        "jsCode": "const m = $('Mulai').first().json;\nreturn [{ json: {\n  key_id: m.key_id, timestamp: m.timestamp, nonce: m.nonce, signature: m.signature,\n  method: 'POST', path: '/webhook/in/' + m.source, query: [], ada_query: m.ada_query,\n  ip: m.ip, body_b64: m.body_b64,\n} }];\n"
+      },
+      "name": "Ke verifikasi",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "id": "8bd89554-09ab-5c24-a7c6-4b9d9ac4c265"
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "lib-fms1-verify",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {}
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "name": "Verifikasi",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        0
+      ],
+      "id": "41b41d7b-f857-58be-994e-3505e19e4906"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Urutan (F0-6): tanda tangan dulu (401), lalu sumber dan scope (403), baru isi (422).\nconst asal = $('Mulai').first().json;\nconst v = $input.first().json;\nconst tolak = (status, jawaban) => [{ json: { simpan: false, status, jawaban, teruskan: false } }];\n\nif (v.sah !== true) return tolak(401, { status: 'unauthorized' });\nif (v.source !== asal.source || !Array.isArray(v.scopes) || !v.scopes.includes('events:write')) {\n  return tolak(403, { status: 'forbidden' });\n}\nif (asal.content_type.split(';')[0].trim().toLowerCase() !== 'application/json') {\n  return tolak(415, { status: 'unsupported_media_type' });\n}\n\n// Amplop event v1 (D-10). Diurai dari byte mentah yang sama dengan yang ditandatangani.\nconst tidakSah = (field) => tolak(422, { status: 'invalid', field });\nlet teks;\nlet amplop;\ntry {\n  teks = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.from(asal.body_b64, 'base64'));\n  amplop = JSON.parse(teks);\n} catch (galat) {\n  return tidakSah('body');\n}\nconst objek = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);\nif (!objek(amplop)) return tidakSah('body');\n\n// Yang disimpan dan diurai Postgres adalah teks mentah, bukan hasil JSON.parse: nilai kunci ganda\n// yang tertimpa tetap diurai, dan angka berpangkat dikembangkan penuh (1e-16000 menjadi 16 ribu\n// karakter). Jadi kedalaman dan pangkat diperiksa pada teksnya. Isi string dibuang dulu; aman dan\n// linear karena teksnya sudah terbukti JSON sah.\nconst MAKS_TINGKAT = 32;\nconst MAKS_PANGKAT = 30;\nconst kerangka = teks.replace(/\"[^\"\\\\]*(?:\\\\.[^\"\\\\]*)*\"/g, '\"\"');\nlet dalam = 0;\nfor (const c of kerangka) {\n  if (c === '{' || c === '[') {\n    if (++dalam > MAKS_TINGKAT) return tidakSah('body');\n  } else if (c === '}' || c === ']') dalam--;\n}\nfor (const [, pangkat] of kerangka.matchAll(/[0-9][eE][+-]?([0-9]+)/g)) {\n  if (Number(pangkat) > MAKS_PANGKAT) return tidakSah('body');\n}\n\n// Ditolak di sini supaya tidak menjadi galat database atau workflow: karakter nol, surrogate\n// tunggal, dan angka di luar jangkauan.\nconst RUSAK = /\\u0000|[\\uD800-\\uDBFF](?![\\uDC00-\\uDFFF])|(?<![\\uD800-\\uDBFF])[\\uDC00-\\uDFFF]/;\nconst antrean = [amplop];\nwhile (antrean.length) {\n  const x = antrean.pop();\n  if (typeof x === 'string') {\n    if (RUSAK.test(x)) return tidakSah('body');\n  } else if (typeof x === 'number') {\n    if (!Number.isFinite(x)) return tidakSah('body');\n  } else if (x !== null && typeof x === 'object') {\n    for (const [nama, nilai] of Object.entries(x)) {\n      if (RUSAK.test(nama)) return tidakSah('body');\n      antrean.push(nilai);\n    }\n  }\n}\n\nconst DIKENAL = ['event_id', 'event_type', 'event_version', 'source', 'occurred_at', 'correlation', 'data'];\nif (Object.getOwnPropertyNames(amplop).some((nama) => !DIKENAL.includes(nama))) return tidakSah('field_tidak_dikenal');\nconst punya = (nama) => Object.prototype.hasOwnProperty.call(amplop, nama);\nif (!punya('event_id') || typeof amplop.event_id !== 'string' || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(amplop.event_id)) return tidakSah('event_id');\nif (typeof amplop.event_type !== 'string' || !/^[a-z]+(\\.[a-z_]+)+$/.test(amplop.event_type)) return tidakSah('event_type');\nif (!Number.isInteger(amplop.event_version) || amplop.event_version < 1 || amplop.event_version > 2147483647) return tidakSah('event_version');\nif (amplop.source !== asal.source) return tidakSah('source');\n\n// ISO 8601 dengan offset, tanggal dan jamnya harus benar-benar ada.\nfunction waktuSah(t) {\n  const c = typeof t === 'string'\n    && /^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2}):(\\d{2})(\\.\\d{1,9})?(Z|[+-](\\d{2}):(\\d{2}))$/.exec(t);\n  if (!c) return false;\n  const [tahun, bulan, hari, jam, menit, detik] = c.slice(1, 7).map(Number);\n  const kabisat = (tahun % 4 === 0 && tahun % 100 !== 0) || tahun % 400 === 0;\n  const lama = [31, kabisat ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][bulan - 1];\n  return tahun >= 1 && bulan >= 1 && bulan <= 12 && hari >= 1 && hari <= lama\n    && jam <= 23 && menit <= 59 && detik <= 59\n    && (c[9] === undefined || (Number(c[9]) <= 15 && Number(c[10]) <= 59));\n}\nif (!waktuSah(amplop.occurred_at)) return tidakSah('occurred_at');\nif (punya('correlation') && !objek(amplop.correlation)) return tidakSah('correlation');\nif (!objek(amplop.data)) return tidakSah('data');\nif (asal.idempotency_key !== amplop.event_id) return tidakSah('idempotency_key');\n\nreturn [{ json: {\n  simpan: true,\n  event_id: amplop.event_id,\n  key_id: asal.key_id,\n  source: amplop.source,\n  event_type: amplop.event_type,\n  event_version: amplop.event_version,\n  occurred_at: amplop.occurred_at,\n  payload: teks,\n} }];\n"
+      },
+      "name": "Periksa isi",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ],
+      "id": "e702a180-3b1b-5b8f-9798-b838afba331a"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "9a5ca567-bc46-50c9-b7ba-57cdea25d3be",
+              "leftValue": "={{ $json.simpan === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Perlu disimpan?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        0
+      ],
+      "id": "075856c5-980d-58ff-ba16-a2aca2e76e94"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with v as materialized (select $7::text as t, pg_input_is_valid($7, 'jsonb') as sah),\nbaru as (\n  insert into event_inbox (event_id, key_id, source, event_type, event_version, occurred_at, payload)\n  select $1, $2, $3, $4, $5::int, $6::timestamptz, v.t::jsonb from v where v.sah\n  on conflict (event_id) do nothing\n  returning event_id\n)\nselect (select sah from v) as sah, (select event_id from baru) as baru",
+        "options": {
+          "queryReplacement": "={{ [$json.event_id, $json.key_id, $json.source, $json.event_type, $json.event_version, $json.occurred_at, $json.payload] }}"
+        }
+      },
+      "name": "Simpan",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1540,
+        -60
+      ],
+      "credentials": {
+        "postgres": {
+          "id": null,
+          "name": "integ_app (Integration DB)"
+        }
+      },
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput",
+      "id": "c02b510b-a3ea-594c-9165-f31783927fd4"
+    },
+    {
+      "parameters": {
+        "jsCode": "const isi = $('Periksa isi').first().json;\n// sah = false: badan lolos di JavaScript tetapi tidak bisa disimpan Postgres (mis. angka 1e-20000).\nif ($input.first().json.sah === false) {\n  return [{ json: { status: 422, jawaban: { status: 'invalid', field: 'body' }, teruskan: false } }];\n}\nconst baru = Boolean($input.first().json.baru);\nreturn [{ json: baru\n  ? { status: 202, jawaban: { status: 'accepted' }, teruskan: true, event_id: isi.event_id }\n  : { status: 200, jawaban: { status: 'duplicate' }, teruskan: false } }];\n"
+      },
+      "name": "Diterima",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        -60
+      ],
+      "id": "45da06f9-ea8e-5b25-8c23-589b4af79cbf"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "8c90ce55-ca89-5aec-8175-6fadb5432bde",
+              "name": "level",
+              "value": "GAGAL",
+              "type": "string"
+            },
+            {
+              "id": "07072e21-6061-539a-9193-e07f7cc7776a",
+              "name": "workflow",
+              "value": "={{ '00-router-' + $('Mulai').first().json.source }}",
+              "type": "string"
+            },
+            {
+              "id": "a1edad13-049f-50c5-8997-23177e3245bf",
+              "name": "event_type",
+              "value": "={{ $('Periksa isi').first().json.event_type }}",
+              "type": "string"
+            },
+            {
+              "id": "5b12c198-fd62-56b8-8af3-2a741734f32e",
+              "name": "ref",
+              "value": "={{ $('Periksa isi').first().json.event_id }}",
+              "type": "string"
+            },
+            {
+              "id": "18dadfa6-cea0-564d-ac7e-4f848ab8f6af",
+              "name": "pesan",
+              "value": "={{ 'event gagal disimpan: ' + ($json.message || (typeof $json.error === 'string' ? $json.error : ($json.error?.description || '').startsWith('Failed query') ? '' : $json.error?.description) || 'cek log n8n dan Integration DB') }}",
+              "type": "string"
+            },
+            {
+              "id": "11c5ec97-cc5a-5f22-8fcf-80f6cdd4b56f",
+              "name": "catat",
+              "value": true,
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Galat simpan",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1760,
+        60
+      ],
+      "id": "d4b8b60c-a5d5-5514-baa6-99ff56b9eb13"
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "00-error-handler",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {}
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "name": "Lapor",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1980,
+        60
+      ],
+      "id": "3105cdba-ee3b-5cb2-bf83-ef9fef3c8e4f"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { status: 500, jawaban: { status: 'error' }, teruskan: false } }];\n"
+      },
+      "name": "Jawab gagal",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2200,
+        60
+      ],
+      "id": "f10692c3-7847-527f-b379-825d8537534f"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all();\n"
+      },
+      "name": "Ditolak",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        140
+      ],
+      "id": "e436aaf6-baa3-5bed-8899-2dbba3fbb596"
+    }
+  ],
+  "connections": {
+    "Mulai": {
+      "main": [
+        [
+          {
+            "node": "Mode",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mode": {
+      "main": [
+        [
+          {
+            "node": "Router aktif?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Router aktif?": {
+      "main": [
+        [
+          {
+            "node": "Ke verifikasi",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mati",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ke verifikasi": {
+      "main": [
+        [
+          {
+            "node": "Verifikasi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verifikasi": {
+      "main": [
+        [
+          {
+            "node": "Periksa isi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Periksa isi": {
+      "main": [
+        [
+          {
+            "node": "Perlu disimpan?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Perlu disimpan?": {
+      "main": [
+        [
+          {
+            "node": "Simpan",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ditolak",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simpan": {
+      "main": [
+        [
+          {
+            "node": "Diterima",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Galat simpan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Galat simpan": {
+      "main": [
+        [
+          {
+            "node": "Lapor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lapor": {
+      "main": [
+        [
+          {
+            "node": "Jawab gagal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

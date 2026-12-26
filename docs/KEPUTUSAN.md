@@ -1,6 +1,6 @@
 # Log Keputusan
 
-Sumber: "Instruksi Developer Fase 0 — Infrastruktur Integrasi n8n" (24 Des 2026), termasuk revisi v1.1 sampai v1.4.
+Sumber: "Instruksi Developer Fase 0 — Infrastruktur Integrasi n8n" (24 Des 2026), termasuk revisi v1.1 sampai v1.6.
 Hanya sesi perencana dan pemilik yang mengubah keputusan.
 
 ## Keputusan dan asumsi
@@ -168,6 +168,30 @@ Jawaban perencana (26 Des 2026) atas sembilan pertanyaan developer di PR F0-4.
 | D-40 | No. 8: batas koneksi atau memori Caddy | Ditunda, dibahas bersama rate limit (D-14) sebelum go-live fase B |
 | D-41 | No. 9: angka teknis lain (prioritas nftables -150, tunggu jail 30 × 1 detik, tunggu log dan aturan blokir 10 × 1 detik) | Disetujui |
 
+## Keputusan revisi v1.5 (D-42 sampai D-47)
+
+Jawaban perencana (26 Des 2026) atas lima pertanyaan developer di PR F0-5 dan temuan audit
+F0-5 m-2.
+
+| Kode | Pertanyaan | Keputusan |
+| --- | --- | --- |
+| D-42 | No. 1: `schema_migrations` hanya-baca bagi `integ_app` | Disetujui |
+| D-43 | No. 2: penghapusan metadata `event_inbox` setelah 12 bulan | `integ_app` tidak diberi `DELETE`. Dibuat fungsi `SECURITY DEFINER` milik `integ_owner` yang hanya menghapus baris berumur lebih dari 12 bulan, lewat migrasi baru, dan `integ_app` hanya diberi hak `EXECUTE`. Dikerjakan di PR F0-6 bersama `00-housekeeping` |
+| D-44 | **No. 3: mode workflow sistem** | `config.mode` **hanya untuk router (`00-router-*`) dan konsumen.** Workflow sistem (`00-error-handler`, `00-dispatcher`, `00-retry-failed`, `00-housekeeping`, `00-daily-summary`) dikendalikan lewat status aktif di n8n sesuai `workflows/manifest.json`, dan **selalu aktif** di kedua environment. Baris `mode` untuk workflow sistem dihapus lewat migrasi baru di PR F0-6. Alasannya: error handler yang ikut mati berarti event gagal tidak tercatat |
+| D-45 | No. 4: batas waktu yang bisa dilepas sendiri oleh `integ_app` | Risiko diterima. Tujuannya menahan query macet, dan perubahan yang menetap tertangkap `periksa` |
+| D-46 | No. 5: `/api/v1` dan `mcp-registry` | `/api/v1` diterima, karena hanya terjangkau lewat SSH tunnel dengan sesi login. `mcp-registry` dimatikan di F0-6 setelah diuji tidak mengganggu editor |
+| D-47 | **Temuan m-2: data pribadi di `failed_events` tanpa batas umur** | `00-housekeeping` mengosongkan `payload` baris berstatus `resolved` yang berumur lebih dari 90 hari, dan mencatat waktunya di kolom baru `payload_redacted_at` (ditambahkan lewat migrasi di PR F0-6). Baris yang belum `resolved` tetap menyimpan payload karena masih dibutuhkan untuk proses ulang. Baris `dead` yang belum ditangani lebih dari 30 hari terus muncul di ringkasan harian sampai diselesaikan |
+
+## Keputusan revisi v1.6 (D-48 sampai D-50)
+
+Penegasan perencana sebelum F0-6 (26 Des 2026).
+
+| Kode | Hal | Keputusan |
+| --- | --- | --- |
+| D-48 | Bukti F0-6 butuh alert Telegram, tetapi kredensial Telegram baru disiapkan di F0-7 | Kredensial Telegram **staging** dimajukan ke F0-6, memakai bot @TrilogikaAlert_bot dan grup “Integrasi Trilogika” yang sama. Setiap alert dari staging diawali label `[STAGING]`. Pemilik memasukkan token dan chat ID ke n8n staging. Kredensial produksi dan `monitor.sh` di host tetap di F0-7 |
+| D-49 | D-44 memakai `workflows/manifest.json`, tetapi berkas itu baru dibuat di F0-9 | Manifest dibuat di F0-6 dan memuat semua workflow F0-6 beserta status aktifnya per environment. Skrip impor/ekspor dan pemeriksa drift tetap di F0-9 |
+| D-50 | D-44 menyebut workflow sistem selalu aktif di kedua environment | Di F0-6, workflow hanya dipasang dan diaktifkan di **staging**. Produksi menyusul lewat siklus promosi F0-9. Aturan “selalu aktif di kedua environment” berlaku penuh sejak promosi pertama ke produksi. Sampai saat itu, n8n produksi belum berisi workflow dan tidak menerima event |
+
 ## Keputusan pemilik di luar tabel
 
 - 24 Des 2026: repo `n8n-TE` tetap **public** untuk fase awal, dikonfirmasi lagi oleh
@@ -180,6 +204,9 @@ Jawaban perencana (26 Des 2026) atas sembilan pertanyaan developer di PR F0-4.
   bukti 2FA tidak menahan merge F0-3. Risiko selama ditunda dan saran auditor ada di
   `docs/audit/AUDIT-F0-3.md`. Waktu UAT dan batas wajib 2FA kemudian
   ditetapkan di D-32 (revisi v1.3).
+- 26 Des 2026: 2FA akun owner wajib aktif **paling lambat saat UAT Fase 0**. Syarat
+  "sebelum kredensial asli pertama dimasukkan ke n8n" di D-32 **tidak berlaku lagi**.
+  Bagian lain D-32 tetap: gate Fase 0 mensyaratkan owner ber-2FA.
 
 ## Versi
 
@@ -459,3 +486,130 @@ Diuji di n8n 3.7.6.
   butir D-26. Diajukan ke perencana di PR.
 - Saat membuat akun owner, editor bisa mengirim alamat email ke `api.n8n.io` kalau kotak
   persetujuan dicentang. Akun owner di server sudah dibuat sejak F0-3.
+
+## Catatan developer F0-6
+
+Bukan keputusan. Penafsiran dan pilihan teknis yang dipakai di F0-6. Yang perlu jawaban
+perencana ada di PR.
+
+### Router dan autentikasi
+
+- Urutan pemeriksaan: mode (503) → bentuk header, timestamp, klien aktif, IP, tanda tangan,
+  nonce (401) → sumber dan scope (403) → `Content-Type` (415) → amplop dan
+  `Idempotency-Key` (422) → simpan (200 `duplicate` atau 202 `accepted`). Sampai tanda tangan
+  cocok, database hanya dibaca.
+- Nonce dicatat sesudah tanda tangan cocok, lewat `insert ... on conflict do nothing`. Dua
+  permintaan kembar yang datang bersamaan: hanya satu yang lolos.
+- Query yang terbaca n8n ditolak (401): query mentah tidak diteruskan ke workflow, jadi tidak
+  bisa diverifikasi. Bentuk kosong (`?`, `?=1`) dibuang n8n dan tidak berpengaruh.
+- "Raw Body aktif" (F0-6) dipenuhi dengan node Webhook **versi 1** beropsi **Binary File**:
+  n8n tidak mengurai badan sama sekali, dan byte mentahnya sampai ke workflow. Di versi 2.3
+  dengan `rawBody`, n8n mengurai JSON lebih dulu, sehingga badan bersarang dalam sekitar
+  10 KB tanpa tanda tangan membuat router macet 60 detik, menulis `failed_events`, dan
+  mengirim alert (bertentangan dengan D-14). CI mengunci versi dan opsinya.
+- Amplop paling dalam 32 tingkat dan pangkat angka paling besar 30. Keduanya diperiksa pada
+  teks mentah, karena teks itulah yang diurai Postgres: nilai milik nama ganda tidak ada di
+  hasil `JSON.parse`, dan angka seperti `1e-16000` menjadi 0 di JavaScript tetapi
+  dikembangkan `jsonb` menjadi 16 ribu karakter (dalam uji, satu event 540 KB berisi angka
+  semacam itu membuat Postgres kehabisan memori setiap putaran dispatcher). Badan yang tidak
+  bisa disimpan sebagai `jsonb` dijawab 422.
+- `N8N_CONCURRENCY_PRODUCTION_LIMIT` = 10 per instance. Tanpa batas, 120 permintaan 1 MB
+  atau 400 permintaan 2 KB serentak tanpa tanda tangan mematikan n8n staging (1 GB). Dengan
+  batas, hanya eksekusinya yang antre (badannya sudah dibaca dan disimpan ke disk), semua
+  dijawab 401, dan n8n tidak mati; event sah ikut antre (sekitar 100 detik dalam uji itu, dengan CPU staging 0,5). Ini bukan
+  rate limit, yang tetap ditunda (D-14, D-40): banjir masih memperlambat event sah dan
+  memakai disk sampai data eksekusinya dihapus n8n. Batas ini hanya berlaku untuk pemicu;
+  sub-workflow tidak dibatasi. Uji 300 event sah 900 KB serentak di batas memori staging:
+  tanpa restart, yang tersimpan dikerjakan tepat sekali, tetapi memori n8n sempat 908 MiB
+  dari 1 GiB dan 34 pengirim melewati batas waktu 280 detik.
+- Galat pada `00-router-*` tidak ditulis ke database dan tidak memicu alert, kecuali di node
+  "Ke dispatcher" (hanya jalan sesudah 202). Galat lain bisa terjadi sebelum tanda tangan
+  terbukti dan bisa dipicu siapa pun: unggahan terputus, n8n mati di tengah eksekusi,
+  `lib-router` sedang diimpor ulang (D-14). Galat penyimpanan ke `event_inbox`, yang terjadi
+  sesudah tanda tangan terbukti, dilaporkan `lib-router` sendiri dan dijawab 500. Akibatnya
+  gangguan di tahap verifikasi (misalnya hak database dicabut) juga tidak memicu alert:
+  pengirim mendapat 500, dan jejaknya hanya di **Executions** n8n. Matinya n8n baru ketahuan
+  lewat `monitor.sh` (F0-7).
+- Dispatcher dan retry tidak memegang badan event, hanya ID, sumber, dan jenisnya. Konsumen
+  memuat badannya sendiri sesudah mengklaim, satu per eksekusi. Dalam uji, memuat banyak
+  badan sekaligus mematikan task runner (120 event 250 KB) atau n8n sendiri (20 badan 860 KB
+  berisi banyak objek kecil) di setiap putaran, sehingga semuanya macet.
+- Dispatcher mengambil paling banyak 20 per jenis event per putaran, retry 20 baris. Kuota per
+  jenis membuat satu konsumen yang mati tidak menahan jenis lain. Yang belum pernah diklaim
+  didahulukan, supaya event yang selalu gagal tidak menahan event sejenis yang lebih baru.
+  Event baru tetap diteruskan saat itu juga; angka ini hanya membatasi laju menguras tumpukan.
+- Mode `shadow` pada router diperlakukan sama dengan `live` (terima dan simpan). Perbedaan
+  shadow dan live ada di konsumen.
+- Daftar IP klien (`allowed_ips`) memakai entri terakhir `X-Forwarded-For`, yaitu alamat yang
+  dilihat Caddy. Pemanggil lewat SSH tunnel bisa memalsukannya, tetapi itu hanya admin.
+- `event_id` wajib ULID huruf besar, supaya `duplicate` tidak bisa dilewati dengan mengubah
+  huruf.
+
+### Perilaku n8n 3.7.6 yang diuji dan memengaruhi rancangan
+
+- Uji badan separuh (D-39) memakai dua bentuk: separuh yang masih JSON sah dan separuh yang
+  JSON-nya rusak. Keduanya ditolak 401 oleh tanda tangan.
+- `executeWorkflow` mode per item di bawah versi 1.3 membuang item gagal selain yang pertama.
+  Dispatcher dan retry memakai 1.3, dan CI memeriksanya.
+- Kegagalan mengirim ke Telegram dicoba ulang (3 kali, jeda 5 detik). Kalau tetap gagal,
+  alert ditandai `delivery_failed_at` (tidak meredam kejadian berikutnya) dan eksekusinya
+  tercatat gagal. Kalau Integration DB tidak bisa dihubungi, alert dari n8n tidak bisa
+  dikirim; itu ditangani `monitor.sh` di F0-7.
+- Konsumen yang gagal langsung diserahkan ke `00-retry-failed` (inbox `dispatched`), supaya
+  dispatcher tidak mengulangnya sebelum jadwal. Baris gagal milik konsumen bermode `off`
+  atau `shadow` tidak diambil retry; menunggu sampai `live`, karena jalur shadow tidak
+  mengerjakan apa pun.
+- **Klaim D-12 diperketat untuk baris `failed`.** SQL D-12 membolehkan baris `failed` diklaim
+  siapa pun. Dua putaran dispatcher yang tumpang tindih (daftar basi) lalu mengulang event
+  yang baru gagal di luar jadwal dan menghabiskan jatah percobaannya. Template konsumen
+  menambah satu syarat: baris `failed` tidak bisa diklaim selama `failed_events`-nya
+  `pending` atau `dead`. Sewa 10 menit tidak berubah. Diajukan di PR. Celah sisa: klaim yang
+  tiba tepat saat kegagalan sedang disimpan (belum commit) masih bisa mengulang event itu
+  sekali di luar jadwal.
+- Waktu retry berikutnya dibulatkan ke menit, supaya tidak meleset satu putaran 15 menit.
+- Unggahan terputus, apa pun jenis kontennya, membuat eksekusi galat di node Webhook. Ini
+  salah satu sebab galat router tidak dicatat (lihat di atas).
+- Keluaran galat (`continueErrorOutput`) menyalin item masukannya, termasuk badan event.
+  Karena itu node sesudahnya yang menyusun laporan memakai node Set, bukan Code node.
+- Referensi kredensial tanpa kunci `id` bisa terikat diam-diam ke kredensial lain yang
+  sejenis. Semua workflow menulis `"id": null` dan CI memeriksanya.
+- Impor ulang mematikan workflow yang diimpor. Setiap impor diikuti publish ulang sesuai
+  urutan `manifest.json`.
+- Galat dilaporkan satu kali: pustaka (`lib-*`) dan konsumen tidak memasang errorWorkflow;
+  pemanggilnya yang melapor.
+
+### Workflow tambahan di luar daftar instruksi
+
+- `lib-router`: logika router di satu tempat; enam `00-router-*` hanya menerima, memanggil,
+  dan menjawab.
+- `00-dispatcher`: diminta D-11.
+
+### Angka dan nilai baru
+
+Disimpan di tabel `config` (migrasi 0004), bisa diubah tanpa mengubah workflow:
+
+| Kunci | Nilai | Dasar |
+| --- | --- | --- |
+| `retention.failed_events_resolved_payload_days` | 90 | D-47 |
+| `summary.dead_lama_days` | 30 | D-47 |
+| `alert.dedupe_minutes` | 15 | Instruksi F0-6 |
+| `mode.99-template-consumer` | staging `live`, produksi `off` | Diperlukan uji F0-6; diajukan di PR |
+
+Di workflow dan migrasi (bukan di `config`):
+
+| Nilai | Dipakai untuk | Dasar |
+| --- | --- | --- |
+| 10 menit | Sewa baris yang sedang diulang | Sama dengan klaim D-12 |
+| 2 menit, 15 menit, 03.00, 07.00 WIB | Jadwal workflow sistem | Instruksi F0-6 |
+| 32 tingkat | Kedalaman amplop paling banyak | Baru, diajukan di PR |
+| pangkat 30 | Pangkat angka paling besar di amplop | Baru, diajukan di PR |
+| 10 eksekusi | Webhook dan jadwal serentak per instance (`N8N_CONCURRENCY`) | Baru, diajukan di PR |
+| 20 baris | Per jenis event per putaran dispatcher, dan per putaran retry | Baru, diajukan di PR |
+| 300 karakter | Panjang pesan galat di alert | Baru, diajukan di PR |
+| 100 dan 3500 karakter | Panjang jenis event dan seluruh alert (batas Telegram 4096) | Baru, diajukan di PR |
+| teks berkutip ≥ 25 karakter, deret angka ≥ 9 karakter | Disamarkan di alert (penyaring data pribadi) | Baru, diajukan di PR |
+| 3 percobaan, jeda 5 detik | Kirim ulang ke Telegram | Baru, diajukan di PR |
+
+Uji editor untuk D-46 (26 Des 2026, stack uji n8n 3.7.6 dengan `mcp-registry` mati): daftar
+workflow, halaman kredensial, kanvas router, dan pencarian node tampil normal; tidak ada
+galat halaman selain 401 sebelum login, dan `/rest/mcp-registry/servers` menjawab 404.

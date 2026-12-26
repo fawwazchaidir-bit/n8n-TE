@@ -235,6 +235,8 @@ jobs:
           truncate config|permission denied for table
           create table uji(x int)|permission denied for schema
           insert into schema_migrations (version) values ('9999_uji')|permission denied for table
+          delete from event_inbox|permission denied for table
+          update event_inbox set received_at = now()|permission denied for table
           DAFTAR
 
           # Klaim idempotensi (D-12): klaim kedua atas event yang sama tidak mendapat baris.
@@ -249,6 +251,53 @@ jobs:
           pertama="$(psql -X -v ON_ERROR_STOP=1 -U integ_app -Atqc "$klaim")"
           kedua="$(psql -X -v ON_ERROR_STOP=1 -U integ_app -Atqc "$klaim")"
           [ "$pertama" = 1 ] && [ -z "$kedua" ] || { echo "::error::Klaim D-12: '${pertama}' lalu '${kedua}'"; exit 1; }
+
+      - name: Fungsi database F0-6 (retry, dedup alert, retensi)
+        run: |
+          set -euo pipefail
+          export PGHOST=localhost PGPORT=5432 PGDATABASE=integration
+          psql -X -v ON_ERROR_STOP=1 -U integ_app -q -f tests/db-f06.sql
+
+      - name: Berkas migrasi jebakan ditolak (temuan m-1 audit F0-5)
+        run: |
+          set -euo pipefail
+          export PGHOST=localhost PGPORT=5432 PGUSER=integ_owner PGDATABASE=integration
+          uji="$(mktemp -d)"
+          cp -r infra db "$uji/"
+          jebakan="$uji/db/migrations/9999_jebakan.sql"
+
+          # Tiap baris berusaha mengakhiri transaksi atau menghentikan psql sesudah
+          # membuat tabel. Semuanya harus gagal tanpa menyimpan apa pun.
+          while IFS= read -r baris; do
+            printf '%s\n' 'create table jebakan (x int);' "$baris" > "$jebakan"
+            if bash "$uji/infra/scripts/migrate.sh" > "$uji/keluaran" 2>&1; then
+              echo "::error::Lolos: ${baris}"
+              exit 1
+            fi
+            sisa="$(psql -X -v ON_ERROR_STOP=1 -Atc "select to_regclass('public.jebakan') is not null
+              or exists (select 1 from schema_migrations where version = '9999_jebakan')")"
+            [ "$sisa" = f ] || { echo "::error::Ada yang tersimpan: ${baris}"; exit 1; }
+            echo "ditolak: ${baris}"
+          done <<'DAFTAR'
+          commit;
+          rollback;
+          end;
+          /* /* komentar bersarang */ */ commit;
+          select E'a\'b'; commit; -- '
+          select 1 as "a'b"; commit; -- '
+          do $$ begin commit; end $$;
+          \q
+          select 1 \q
+          \! true
+          DAFTAR
+
+          # SQL sah dengan BEGIN dan END tetap diterima.
+          printf '%s\n' 'create function uji_atomik() returns int language sql' \
+            'begin atomic select case when true then 1 end; end;' \
+            'do $$ begin perform uji_atomik(); end $$;' \
+            'drop function uji_atomik();' > "$jebakan"
+          bash "$uji/infra/scripts/migrate.sh"
+          psql -X -v ON_ERROR_STOP=1 -qc "delete from schema_migrations where version = '9999_jebakan'"
 
   json:
     name: Validasi JSON workflows dan samples

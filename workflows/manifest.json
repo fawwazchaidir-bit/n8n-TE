@@ -1,0 +1,141 @@
+{
+  "keterangan": "Semua workflow F0-6 dan status aktifnya per environment (D-44, D-49). Urutan ini urutan pengaktifan: yang dipanggil lebih dulu. Produksi belum berisi workflow sampai promosi pertama di F0-9 (D-50).",
+  "workflows": [
+    {
+      "id": "00-error-handler",
+      "berkas": "00-error-handler.json",
+      "aktif": {
+        "staging": true,
+        "production": true
+      }
+    },
+    {
+      "id": "lib-fms1-verify",
+      "berkas": "lib-fms1-verify.json",
+      "aktif": {
+        "staging": true,
+        "production": true
+      }
+    },
+    {
+      "id": "lib-fms1-sign",
+      "berkas": "lib-fms1-sign.json",
+      "aktif": {
+        "staging": true,
+        "production": true
+      }
+    },
+    {
+      "id": "lib-normalize-phone",
+      "berkas": "lib-normalize-phone.json",
+      "aktif": {
+        "staging": true,
+        "production": true
+      }
+    },
+    {
+      "id": "lib-build-envelope",
+      "berkas": "lib-build-envelope.json",
+      "aktif": {
+        "staging": true,
+        "production": true
+      }
+    },
+    {
+      "id": "99-template-consumer",
+      "berkas": "99-template-consumer.json",
+      "aktif": {
+        "staging": true,
+        "production": true
+      }
+    },
+    {
+      "id": "00-dispatcher",
+      "berkas": "00-dispatcher.json",
+      "aktif": {
+        "staging": true,
+        "production": true
+      }
+    },
+    {
+      "id": "lib-router",
+      "berkas": "lib-router.json",
+      "aktif": {
+        "staging": true,
+        "production": true
+      }
+    },
+    {
+      "id": "00-router-web",
+      "berkas": "00-router-web.json",
+      "aktif": {
+        "staging": true,
+        "production": true
+      }
+    },
+    {
+      "id": "00-router-lms",
+      "berkas": "00-router-lms.json",
+      "aktif": {
+        "staging": true,
+        "production": true
+      }
+    },
+    {
+      "id": "00-router-teone",
+      "berkas": "00-router-teone.json",
+      "aktif": {
+        "staging": true,
+        "production": true
+      }
+    },
+    {
+      "id": "00-router-finance",
+      "berkas": "00-router-finance.json",
+      "aktif": {
+        "staging": true,
+        "production": true
+      }
+    },
+    {
+      "id": "00-router-portal",
+      "berkas": "00-router-portal.json",
+      "aktif": {
+        "staging": true,
+        "production": true
+      }
+    },
+    {
+      "id": "00-router-test",
+      "berkas": "00-router-test.json",
+      "aktif": {
+        "staging": true,
+        "production": true
+      }
+    },
+    {
+      "id": "00-retry-failed",
+      "berkas": "00-retry-failed.json",
+      "aktif": {
+        "staging": true,
+        "production": true
+      }
+    },
+    {
+      "id": "00-housekeeping",
+      "berkas": "00-housekeeping.json",
+      "aktif": {
+        "staging": true,
+        "production": true
+      }
+    },
+    {
+      "id": "00-daily-summary",
+      "berkas": "00-daily-summary.json",
+      "aktif": {
+        "staging": true,
+        "production": true
+      }
+    }
+  ]
+}
