@@ -687,7 +687,10 @@ Usulan developer, diajukan ke perencana di PR.
   sekali.
 - Dump yang sudah didekripsi dikirim dulu ke folder milik `ops`, bukan langsung ke
   `docker exec`, karena `sudo` meminta password dan tidak bisa dijawab di dalam pipa SSH.
-  Berkasnya dihapus begitu selesai dipulihkan.
+  Berkasnya dihapus begitu selesai dipulihkan, atau oleh `restore.sh bersihkan`.
+- Tanpa Shared drive, retensi dijalankan akun khusus server (tetap di luar server), karena
+  di My Drive hanya pemilik berkas yang bisa membuangnya (menurut dokumentasi Google; belum
+  diuji di Drive nyata).
 
 ### Perilaku yang memengaruhi rancangan
 
@@ -711,6 +714,7 @@ Usulan developer, diajukan ke perencana di PR.
 | Butir | Nilai | Dipakai di |
 | --- | --- | --- |
 | Retensi dihitung per tanggal backup, bukan umur | 7 tanggal di server | `backup.sh` |
+| Set yang belum sampai ke Drive tidak dibuang dan disusulkan | tanpa batas (dijaga alert) | `backup.sh` |
 | Di Drive, yang berumur 30 hari atau kurang tidak pernah dibuang | 30 hari | `retensi-backup.gs` |
 | Jadwal retensi Drive | 04.00 WIB | `retensi-backup.gs` |
 | Batas waktu satu perintah `rclone` | 1 jam | `backup.sh` |

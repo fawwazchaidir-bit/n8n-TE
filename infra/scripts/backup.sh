@@ -206,12 +206,35 @@ backup_instance() {
   } >"$kerja/${env}_${cap}_manifest.txt" || return 1
 }
 
+# Berkas penanda: set ini sudah dicocokkan di Drive, jadi salinan lokalnya boleh dibuang.
+tanda() { printf '%s/.%s_%s.terunggah' "$1" "$2" "$3"; }
+
+# Semua cap waktu yang berkasnya ada di folder lokal, lama ke baru.
+daftar_cap() {
+  local dir=$1 env=$2 berkas cap
+  for berkas in "$dir/${env}_"????-??-??T??????_*; do
+    [[ -e $berkas ]] || continue
+    cap=${berkas##*/"${env}"_}
+    printf '%s\n' "${cap:0:17}"
+  done | sort -u
+}
+
 unggah() {
   local dir=$1 env=$2 cap=$3 tujuan
   tujuan=$(gabung "$TUJUAN" "$env/${cap:0:4}/${cap:5:2}")
   # Nama unik bercap waktu dan --ignore-existing: unggahan lama tidak pernah ditimpa.
   rc copy --ignore-existing --include "/${env}_${cap}_*" "$dir" "$tujuan" || return 1
-  rc check --one-way --include "/${env}_${cap}_*" "$dir" "$tujuan"
+  rc check --one-way --include "/${env}_${cap}_*" "$dir" "$tujuan" || return 1
+  : >"$(tanda "$dir" "$env" "$cap")"
+}
+
+# Set dari malam yang gagal diunggah disusulkan.
+susulkan() {
+  local dir=$1 env=$2 cap status=0
+  for cap in $(daftar_cap "$dir" "$env"); do
+    [[ -e $(tanda "$dir" "$env" "$cap") ]] || unggah "$dir" "$env" "$cap" || status=1
+  done
+  return "$status"
 }
 
 # Catatan untuk ringkasan harian (00-daily-summary), di database integration instance itu.
@@ -224,19 +247,17 @@ catat() {
 
 # Menyimpan berkas dari SIMPAN_HARI tanggal backup terbaru. Dihitung per tanggal backup,
 # bukan umur, supaya backup terakhir tidak ikut terbuang kalau backup berhari-hari gagal.
+# Set yang belum sampai ke Drive tidak pernah dibuang: itu satu-satunya salinannya.
 rapikan_lokal() {
-  local dir=$1 env=$2 berkas tanggal
+  local dir=$1 env=$2 cap tanggal
   local -a lama
-  mapfile -t lama < <(
-    for berkas in "$dir/${env}_"????-??-??T??????_*; do
-      [[ -e $berkas ]] || continue
-      tanggal=${berkas##*/"${env}"_}
-      printf '%s\n' "${tanggal:0:10}"
-    done | sort -ru | tail -n +$((SIMPAN_HARI + 1))
-  )
+  mapfile -t lama < <(daftar_cap "$dir" "$env" | cut -c1-10 | sort -ru | tail -n +$((SIMPAN_HARI + 1)))
   for tanggal in "${lama[@]}"; do
     [[ -n $tanggal ]] || continue
-    rm -f -- "$dir/${env}_${tanggal}T"??????_*
+    for cap in $(daftar_cap "$dir" "$env"); do
+      [[ ${cap:0:10} == "$tanggal" && -e $(tanda "$dir" "$env" "$cap") ]] || continue
+      rm -f -- "$dir/${env}_${cap}_"* "$(tanda "$dir" "$env" "$cap")"
+    done
   done
 }
 
@@ -286,19 +307,27 @@ satu_instance() {
     LANGKAH="mencatat hasil di database"
     catat "$instance" "$env" "$cap" "$ukuran" || status=1
   fi
+  if ((status == 0)); then
+    LANGKAH="unggah susulan backup yang dulu gagal"
+    susulkan "$dir" "$env" || status=1
+  fi
+  # Juga saat gagal: yang dibuang hanya set yang sudah terbukti ada di Drive.
+  [[ ! -d $dir ]] || rapikan_lokal "$dir" "$env"
   if ((status != 0)); then
     printf 'GAGAL: backup %s gagal di langkah: %s\n' "$env" "$LANGKAH" >&2
     kirim_alert "$label" "Backup gagal di langkah: $LANGKAH"
     return 1
   fi
-  rapikan_lokal "$dir" "$env"
   info "Backup $env selesai: ${env}_${cap} ($ukuran byte)"
 }
 
 jalankan() {
   local instance berhasil=0 kendala=0
   exec 9>"$KUNCI" || gagal "Berkas kunci $KUNCI tidak bisa dibuat."
-  flock -n 9 || gagal "Backup lain masih berjalan."
+  if ! flock -n 9; then
+    kirim_alert SERVER "Backup tidak dijalankan: putaran sebelumnya masih berjalan"
+    gagal "Backup lain masih berjalan."
+  fi
   if ! muat_konfigurasi; then
     kirim_alert SERVER "Backup tidak bisa dimulai: konfigurasi tidak lengkap atau tidak sah"
     exit 1

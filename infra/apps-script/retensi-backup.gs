@@ -1,9 +1,11 @@
 /**
  * Retensi backup di Google Drive (paket F0-8, D-17).
  *
- * Dijalankan di Google Apps Script oleh akun berperan Content manager, BUKAN akun yang
- * dipakai rclone di server (akun server hanya Contributor, tidak bisa menghapus). Cara
- * memasang: docs/runbook/03-backup-restore.md. Butuh layanan lanjutan "Drive API" (v3).
+ * Dijalankan di Google Apps Script, di luar server. Dengan Shared drive: oleh akun berperan
+ * Content manager, BUKAN akun server (yang hanya Contributor, tidak bisa menghapus). Tanpa
+ * Shared drive: oleh akun server, karena di My Drive hanya pemilik berkas yang bisa
+ * membuangnya. Cara memasang: docs/runbook/03-backup-restore.md. Butuh layanan lanjutan
+ * "Drive API" (v3).
  *
  * Yang disimpan per environment: 30 hari backup terbaru dan backup pertama tiap bulan untuk
  * 12 bulan terakhir. Sisanya yang sudah berumur lebih dari 30 hari dipindah ke sampah
@@ -88,11 +90,19 @@ function jalankanRetensi() {
   const berkas = daftarBerkas_(FOLDER_ID);
   const hariIni = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM-dd');
   const buang = pilihYangDibuang(berkas, hariIni);
+  const galat = [];
   buang.forEach(function (f) {
-    Logger.log((UJI_COBA ? 'AKAN dibuang: ' : 'Dibuang: ') + f.name);
-    if (!UJI_COBA) Drive.Files.update({ trashed: true }, f.id, null, { supportsAllDrives: true });
+    try {
+      if (!UJI_COBA) Drive.Files.update({ trashed: true }, f.id, null, { supportsAllDrives: true });
+      Logger.log((UJI_COBA ? 'AKAN dibuang: ' : 'Dibuang: ') + f.name);
+    } catch (e) {
+      galat.push(f.name + ': ' + e.message);
+      Logger.log('GAGAL dibuang: ' + f.name + ': ' + e.message);
+    }
   });
-  Logger.log(berkas.length + ' berkas diperiksa, ' + buang.length + (UJI_COBA ? ' akan dibuang' : ' dibuang'));
+  Logger.log(berkas.length + ' berkas diperiksa, ' + buang.length + (UJI_COBA ? ' akan dibuang' : ' dipilih untuk dibuang'));
+  // Galat dilempar di akhir, supaya Google mengirim email kegagalan pemicu ke pemiliknya.
+  if (galat.length) throw new Error(galat.length + ' berkas gagal dibuang. Contoh: ' + galat[0]);
 }
 
 // Jalankan sekali untuk memasang jadwal harian pukul 04.00 WIB (dua jam sesudah backup).

@@ -25,10 +25,10 @@ Pasang `age` di Windows (Command Prompt):
 winget install --id FiloSottile.age -e
 ```
 
-Tutup Command Prompt, buka lagi, lalu buat pasangan kunci:
+Tutup Command Prompt, buka lagi, lalu buat pasangan kunci di folder pengguna kamu:
 
 ```bat
-age-keygen -o kunci-backup.txt
+cd /d "%USERPROFILE%" && age-keygen -o kunci-backup.txt
 ```
 
 Layar menampilkan `Public key: age1...`. Itu yang nanti ditempel di server.
@@ -38,6 +38,8 @@ Layar menampilkan `Public key: age1...`. Itu yang nanti ditempel di server.
 - Simpan isinya di password manager kantor, dan satu salinan offline (brankas).
 - Jangan disalin ke server, repo, Drive backup, email, atau chat.
 - Kalau hilang, semua backup tidak bisa dibuka.
+- Sesudah uji pemulihan pertama (bagian 6), hapus berkasnya dari komputer:
+  `del "%USERPROFILE%\kunci-backup.txt"`.
 
 ## 2. Google Drive (sekali)
 
@@ -51,9 +53,13 @@ Layar menampilkan `Public key: age1...`. Itu yang nanti ditempel di server.
    **OAuth client ID** jenis **Desktop app**. Catat Client ID dan Client secret di password
    manager.
 
-Kalau paket Workspace tidak punya Shared drive: pakai folder biasa milik akun kamu yang
-dibagikan ke akun server sebagai Editor. Akun server lalu bisa menghapus berkas, jadi
-aktifkan juga backup mingguan Hostinger sebagai lapis terpisah (D-17).
+**Kalau paket Workspace tidak punya Shared drive** (jalur cadangan D-17):
+
+- Buat folder biasa `integrasi` di Drive kamu, bagikan ke akun khusus server sebagai
+  **Editor**. Catat ID foldernya (bagian akhir alamatnya di browser).
+- Akun server lalu bisa menghapus backup, jadi aktifkan juga backup mingguan Hostinger
+  sebagai lapis terpisah.
+- Perbedaan langkahnya ditandai **[Tanpa Shared drive]** di bawah.
 
 ## 3. Server: rclone dan jadwal
 
@@ -83,6 +89,13 @@ komputer kamu (pasang dulu: `winget install --id Rclone.Rclone -e`). Browser ter
 masuk sebagai **akun khusus server**, bukan akun kamu. Salin hasilnya, tempel di server.
 Lalu jawab `y` untuk **Shared Drive** dan pilih "Backup Integrasi". Tutup dengan `q`.
 
+**[Tanpa Shared drive]** Jawab `n` untuk Shared Drive, lalu arahkan remote ke folder yang
+dibagikan (tanpa baris ini, backup masuk ke Drive milik akun server, bukan folder kamu):
+
+```bash
+sudo sed -i '/^\[backup\]/a root_folder_id = <ID-FOLDER>' /etc/integrasi/rclone.conf
+```
+
 Di pemantau uptime eksternal (runbook 05 langkah 1.6), buat **heartbeat** dengan batas
 **26 jam**, alert ke email dan Telegram. Salin URL-nya, lalu:
 
@@ -90,7 +103,8 @@ Di pemantau uptime eksternal (runbook 05 langkah 1.6), buat **heartbeat** dengan
 sudo bash /opt/n8n-TE/infra/scripts/backup.sh pasang
 ```
 
-Isian: kunci publik `age1...`, tujuan (tekan Enter untuk `backup:integrasi`), URL heartbeat.
+Isian: kunci publik `age1...`, tujuan (tekan Enter untuk `backup:integrasi`;
+**[Tanpa Shared drive]** ketik `backup:`), URL heartbeat.
 Harus berakhir `Jadwal backup terpasang`. Jalankan backup pertama sekarang:
 
 ```bash
@@ -101,15 +115,18 @@ Harus berakhir `Semua backup selesai dan heartbeat terkirim`. Periksa di Drive: 
 `integrasi/production/<tahun>/<bulan>/` dan `integrasi/staging/...`, masing-masing empat
 berkas.
 
-Uji sekali bahwa akun server memang tidak bisa menghapus (harus gagal):
+Uji sekali bahwa akun server memang tidak bisa menghapus (harus gagal; **[Tanpa Shared
+drive]** lewati uji ini):
 
 ```bash
 sudo rclone --config /etc/integrasi/rclone.conf deletefile "backup:integrasi/staging/$(date +%Y/%m)/$(sudo ls /var/backups/integrasi/staging | grep manifest | tail -n 1)"
 ```
 
-## 4. Retensi di Drive (sekali, akun Content manager)
+## 4. Retensi di Drive (sekali)
 
-1. Buka [script.google.com](https://script.google.com) dengan akun kamu, **New project**.
+1. Buka [script.google.com](https://script.google.com) dengan akun kamu (Content manager),
+   **New project**. **[Tanpa Shared drive]** Masuk sebagai **akun khusus server**: berkas
+   backup milik akun itu, jadi hanya akun itu yang bisa membuangnya.
 2. Tempel seluruh isi `infra/apps-script/retensi-backup.gs`.
 3. Ganti `ISI_ID_FOLDER_INTEGRASI` dengan ID folder `integrasi` (bagian akhir alamatnya di
    browser).
@@ -136,10 +153,20 @@ kuat hanya bila staging dihentikan; skripnya melakukan itu sendiri.
 biner). Unduh dari Drive satu set produksi dengan cap waktu yang sama: `..._n8n.dump.age`,
 `..._integration.dump.age`, dan `..._manifest.txt`. Ganti `<cap>` dengan cap waktunya.
 
+Kalau `kunci-backup.txt` sudah tidak ada di komputer: buka Notepad, tempel isinya dari
+password manager, simpan sebagai `%USERPROFILE%\kunci-backup.txt` (pilih **All files**
+supaya tidak menjadi `.txt.txt`).
+
+Pindah ke folder unduhan:
+
+```bat
+cd /d "%USERPROFILE%\Downloads"
+```
+
 Pastikan berkasnya utuh dan kuncinya benar (tidak menulis apa pun):
 
 ```bat
-age -d -i kunci-backup.txt production_<cap>_n8n.dump.age > NUL && age -d -i kunci-backup.txt production_<cap>_integration.dump.age > NUL && echo UTUH
+age -d -i "%USERPROFILE%\kunci-backup.txt" production_<cap>_n8n.dump.age > NUL && age -d -i "%USERPROFILE%\kunci-backup.txt" production_<cap>_integration.dump.age > NUL && echo UTUH
 ```
 
 Kalau muncul `UTUH`, kirim ke server. Dekripsi terjadi di komputer kamu, isinya mengalir
@@ -150,11 +177,11 @@ ssh -i "%USERPROFILE%\.ssh\integrasi_ops" ops@<IP-SERVER> "umask 077; mkdir -p p
 ```
 
 ```bat
-age -d -i kunci-backup.txt production_<cap>_n8n.dump.age | ssh -i "%USERPROFILE%\.ssh\integrasi_ops" ops@<IP-SERVER> "umask 077; cat > pulih/n8n.dump"
+age -d -i "%USERPROFILE%\kunci-backup.txt" production_<cap>_n8n.dump.age | ssh -i "%USERPROFILE%\.ssh\integrasi_ops" ops@<IP-SERVER> "umask 077; cat > pulih/n8n.dump"
 ```
 
 ```bat
-age -d -i kunci-backup.txt production_<cap>_integration.dump.age | ssh -i "%USERPROFILE%\.ssh\integrasi_ops" ops@<IP-SERVER> "umask 077; cat > pulih/integration.dump"
+age -d -i "%USERPROFILE%\kunci-backup.txt" production_<cap>_integration.dump.age | ssh -i "%USERPROFILE%\.ssh\integrasi_ops" ops@<IP-SERVER> "umask 077; cat > pulih/integration.dump"
 ```
 
 ```bat
@@ -178,38 +205,61 @@ Harus berakhir `HASIL: pemulihan lolos`. Salin keluarannya untuk bukti, lalu:
 sudo bash /opt/n8n-TE/infra/scripts/restore.sh bersihkan
 ```
 
-`bersihkan` juga menghapus dump yang belum terenkripsi kalau pemulihan putus di tengah, jadi
-untuk mengulang, kirim lagi dump-nya. Selalu jalankan, juga sesudah uji yang gagal.
+**Selalu jalankan `bersihkan`**, juga sesudah uji yang gagal atau terputus. Ia menghapus
+project uji, menyalakan staging lagi, dan menghapus dump yang belum terenkripsi di
+`/home/ops/pulih` dan folder yang pernah dipakai `uji`. Untuk mengulang, kirim lagi
+dump-nya.
+
+Terakhir, di komputer kamu, hapus `kunci-backup.txt` dan berkas backup yang diunduh.
 
 Alert `[STAGING]` selama uji itu wajar, diikuti `PULIH` sesudah dibersihkan.
 
 ## 7. Pemulihan sungguhan (server rusak)
 
-1. Bangun server baru: [runbook 01](01-provision-server.md) dan
-   [runbook 02](02-deploy-stack.md), tetapi **jangan** buat rahasia baru untuk
-   `n8n_encryption_key` dan `master.env`: isi dari password manager.
-2. Kirim dump seperti di bagian 6 (tanpa `restore.sh`).
-3. Hentikan n8n dan runner instance itu, pulihkan, lalu nyalakan lagi:
+1. Bangun server baru dengan [runbook 01](01-provision-server.md), lalu ambil kode seperti
+   [runbook 02](02-deploy-stack.md) langkah 1.
+2. **Sebelum** `deploy.sh rahasia`, isi rahasia produksi yang **lama** dari password manager.
+   Jangan lewati: database yang dipulihkan hanya cocok dengan kunci enkripsi, kunci induk,
+   dan password `integ_app` yang lama.
 
 ```bash
-cd /opt/n8n-TE
+sudo install -d -m 700 /etc/integrasi /etc/integrasi/prod
 ```
+
+```bash
+sudo bash -c 'umask 077; cd /etc/integrasi/prod; for f in db_admin_password db_n8n_password db_integ_owner_password db_integ_app_password n8n_encryption_key runners_auth_token; do read -rsp "Tempel $f lalu Enter: " v; echo; printf %s "$v" > "$f"; done; read -rsp "Tempel kunci induk (master.env, sesudah tanda =): " v; echo; printf "INTEGRATION_MASTER_KEY=%s\n" "$v" > master.env'
+```
+
+3. Lanjutkan runbook 02 dari langkah 2 (`deploy.sh rahasia` hanya membuat yang belum ada,
+   yaitu rahasia staging), termasuk token Telegram dan `deploy.sh naik`. **Jangan** simpan
+   ulang rahasia produksi ke password manager.
+4. Kirim dump dan manifest seperti di bagian 6 (tanpa `restore.sh`), lalu pastikan utuh:
+
+```bash
+cd /home/ops/pulih && awk '$1=="berkas" && $2 ~ /\.dump$/ {print $5"  "$2}' manifest.txt | sha256sum -c
+```
+
+Harus muncul `n8n.dump: OK` dan `integration.dump: OK`. Kalau tidak, kirim ulang.
+
+5. Hentikan n8n produksi, pulihkan, lalu nyalakan lagi:
 
 ```bash
 dc() { sudo docker compose --env-file /opt/n8n-TE/infra/instance/prod.conf -f /opt/n8n-TE/infra/docker-compose.yml "$@"; }
 ```
 
 ```bash
-dc stop n8n runners
+pulihkan() { for db in n8n integration; do dc exec -T postgres pg_restore -U postgres --clean --if-exists --create --exit-on-error -d postgres < "/home/ops/pulih/$db.dump" || return 1; done; }
 ```
 
 ```bash
-for db in n8n integration; do dc exec -T postgres pg_restore -U postgres --clean --if-exists --create --exit-on-error -d postgres < "/home/ops/pulih/$db.dump" || { echo "GAGAL di $db"; break; }; done
+dc stop n8n runners && pulihkan && rm -f /home/ops/pulih/*.dump && sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik prod
 ```
 
-```bash
-rm -f /home/ops/pulih/*.dump && sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik prod
-```
+Harus berakhir `HASIL: semua pemeriksaan lolos`. Kalau berhenti dengan galat di
+`pg_restore`, n8n sengaja dibiarkan mati: **jangan nyalakan**, kirim ulang dump lalu
+ulangi.
+
+6. Pasang lagi backup (bagian 3).
 
 Workflow produksi **langsung aktif** sesudah dinyalakan, termasuk jadwal dan antrean yang
 ikut dalam backup. Itu yang diinginkan saat memulihkan produksi, tetapi periksa menu
@@ -223,10 +273,23 @@ eksekusi lama. Ekstrak ke volume `prod_n8n_data` saat n8n berhenti.
 | Pesan | Langkah pertama |
 | --- | --- |
 | `tidak bisa dimulai` | `sudo bash /opt/n8n-TE/infra/scripts/backup.sh periksa` |
-| `gagal di langkah: unggah...` | Sama. `invalid_grant` berarti izin Drive dicabut: ulangi `rclone config` |
+| `gagal di langkah: unggah...` | Sama. Kalau pesannya `invalid_grant`, sambungkan ulang (di bawah tabel) |
+| `gagal di langkah: unggah susulan...` | Backup malam ini aman; ada set lama yang belum masuk Drive. Lihat log (baris terakhir tabel) |
 | `gagal di langkah: dump...` | Periksa disk (`df -h /`) dan container (runbook 05) |
+| `putaran sebelumnya masih berjalan` | `sudo pgrep -af "integrasi-backup|backup.sh"`; kalau macet lebih dari sehari, restart server |
 | `heartbeat gagal` | Backup aman. Periksa URL dan layanan pemantau |
-| Pemantau eksternal: heartbeat hilang 26 jam | `journalctl -t integrasi-backup -n 50` |
+| Pemantau eksternal: heartbeat hilang 26 jam | `sudo journalctl -t integrasi-backup -n 50 --no-pager` |
+
+Menyambungkan ulang Drive: jawab `y` (refresh), lalu `n` (auto config), jalankan perintah
+`rclone authorize` di komputer kamu dengan akun khusus server, tempel hasilnya. Kalau
+ditanya mengganti Shared Drive, jawab `n`.
+
+```bash
+sudo rclone --config /etc/integrasi/rclone.conf config reconnect backup:
+```
+
+Selama unggah gagal, berkas menumpuk di `/var/backups/integrasi`: set yang belum sampai ke
+Drive sengaja tidak dibuang.
 
 Sesudah diperbaiki, jalankan `sudo bash /opt/n8n-TE/infra/scripts/backup.sh`.
 

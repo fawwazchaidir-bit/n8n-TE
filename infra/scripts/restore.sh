@@ -19,6 +19,10 @@ readonly INFRA
 readonly SECRETS=${INTEGRASI_SECRETS:-/etc/integrasi}
 export RESTORE_RAHASIA=${INTEGRASI_RESTORE:-/run/integrasi-restore}
 export SECRETS_DIR=$SECRETS
+# Catatan yang harus bertahan sesudah server reboot (rahasianya tetap di /run).
+readonly CATATAN=${INTEGRASI_RESTORE_CATATAN:-/var/lib/integrasi-restore}
+# Folder kiriman yang disebut runbook: selalu ikut dibersihkan.
+readonly PULIH_BAKU=${INTEGRASI_PULIH:-/home/ops/pulih}
 readonly PROYEK=restore-test
 readonly BATAS_TUNGGU=600
 readonly TAHAN=30 # n8n harus tetap hidup selama ini sesudah sehat
@@ -31,6 +35,7 @@ unset INSTANCE INTEG_ENV N8N_DOMAIN EDITOR_PORT EDITOR_URL N8N_IMAGE RUNNERS_IMA
 
 instance_asal=prod
 gagal_cek=0
+dump_di=""
 
 info() { printf '==> %s\n' "$*"; }
 gagal() {
@@ -41,6 +46,13 @@ lulus() { printf 'OK     %s\n' "$*"; }
 tidak_lulus() {
   printf 'GAGAL  %s\n' "$*"
   gagal_cek=$((gagal_cek + 1))
+}
+
+# Dijalankan saat "uji" berhenti dengan cara apa pun, termasuk Ctrl+C.
+ingatkan_dump() {
+  compgen -G "$dump_di/*.dump" >/dev/null || return 0
+  printf 'CATATAN dump yang belum terenkripsi masih ada di %s. Ulangi "uji", atau hapus dengan: sudo bash %s bersihkan\n' \
+    "$dump_di" "$SKRIP" >&2
 }
 
 # Image diambil dari konfigurasi instance asal, supaya versinya sama.
@@ -71,6 +83,14 @@ uji() {
   local folder=${1:-} env kunci="" db berkas tabel harapan nyata n peserta
   ((EUID == 0)) || [[ -n ${INTEGRASI_RESTORE:-} ]] || gagal "Jalankan dengan sudo."
   [[ -n $folder && -d $folder ]] || gagal "Sebutkan folder berisi manifest.txt, n8n.dump, dan integration.dump."
+  # Dicatat paling awal, supaya "bersihkan" tahu di mana ada dump polos walau "uji"
+  # berhenti di pemeriksaan mana pun atau server mati di tengah.
+  folder=$(readlink -f "$folder")
+  if ! install -d -m 700 "$CATATAN" || ! printf '%s\n' "$folder" >>"$CATATAN/folder"; then
+    gagal "$CATATAN tidak bisa ditulis."
+  fi
+  dump_di=$folder
+  trap ingatkan_dump EXIT
   ! compgen -G "$folder/*.age" >/dev/null ||
     gagal "Di $folder ada berkas .age yang masih terenkripsi. Dekripsi di komputer kamu, bukan di server."
   [[ -s $folder/manifest.txt ]] || gagal "$folder/manifest.txt tidak ada."
@@ -102,13 +122,11 @@ uji() {
   printf '%s' "$kunci" >"$RESTORE_RAHASIA/n8n_encryption_key"
   chmod 444 "$RESTORE_RAHASIA/n8n_encryption_key"
   unset kunci
-  # Dicatat supaya "bersihkan" bisa membuang dump polos kalau pemulihan putus di tengah.
-  readlink -f "$folder" >"$RESTORE_RAHASIA/folder"
 
   # RAM VPS tidak cukup untuk staging dan restore-test sekaligus (F0-8).
   if [[ -n $(staging ps -q --status running n8n 2>/dev/null) ]]; then
     info "Menghentikan staging selama uji pemulihan (akan ada alert [STAGING], itu wajar)"
-    : >"$RESTORE_RAHASIA/staging-dihentikan"
+    : >"$CATATAN/staging-dihentikan"
     staging stop >/dev/null || gagal "Staging tidak bisa dihentikan."
   fi
 
@@ -193,19 +211,26 @@ uji() {
 bersihkan() {
   ((EUID == 0)) || [[ -n ${INTEGRASI_RESTORE:-} ]] || gagal "Jalankan dengan sudo."
   local folder
+  local -a diperiksa
+  # Dump polos dibuang lebih dulu, supaya tidak tertinggal walau langkah sesudahnya gagal.
+  mapfile -t diperiksa < <({
+    printf '%s\n' "$PULIH_BAKU"
+    cat "$CATATAN/folder" 2>/dev/null
+  } | sort -u)
+  for folder in "${diperiksa[@]}"; do
+    rm -f -- "$folder/n8n.dump" "$folder/integration.dump" || gagal "Dump di $folder tidak bisa dihapus."
+  done
   info "Menghapus project $PROYEK beserta datanya"
   # Berkas rahasia sementara tidak perlu ada untuk menghapus.
   dc down -v --remove-orphans || gagal "Project $PROYEK tidak bisa dihapus."
-  if [[ -e $RESTORE_RAHASIA/staging-dihentikan ]]; then
+  rm -rf -- "$RESTORE_RAHASIA"
+  if [[ -e $CATATAN/staging-dihentikan ]]; then
     info "Menyalakan staging lagi"
     staging start >/dev/null || gagal "Staging tidak bisa dinyalakan. Jalankan: sudo bash $INFRA/scripts/deploy.sh naik staging"
   fi
-  if [[ -s $RESTORE_RAHASIA/folder ]]; then
-    folder=$(<"$RESTORE_RAHASIA/folder")
-    rm -f -- "$folder/n8n.dump" "$folder/integration.dump"
-  fi
-  rm -rf -- "$RESTORE_RAHASIA"
-  printf 'Bersih. Tidak ada dump polos yang ditinggalkan.\n'
+  rm -rf -- "$CATATAN"
+  printf 'Bersih. Dump polos sudah dihapus dari: %s\n' "${diperiksa[*]}"
+  printf 'Kalau kamu menaruh dump di folder lain, hapus sendiri.\n'
 }
 
 case ${1:-} in

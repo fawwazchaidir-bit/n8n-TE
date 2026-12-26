@@ -3,7 +3,7 @@
 // keadaan dari folder uji. Jalankan: node --test tests/*.test.mjs
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -128,6 +128,8 @@ function lingkungan(t) {
     INTEGRASI_BACKUP: join(d, 'backup'),
     INTEGRASI_LOCK_BACKUP: join(d, 'kunci'),
     INTEGRASI_RESTORE: join(d, 'restore'),
+    INTEGRASI_RESTORE_CATATAN: join(d, 'catatan'),
+    INTEGRASI_PULIH: join(d, 'pulih-baku'),
     INTEGRASI_TELEGRAM_ENV: join(d, 'rahasia/telegram.env'),
     INTEGRASI_JEDA_KIRIM: '0',
   };
@@ -154,7 +156,9 @@ test('backup sukses: terenkripsi, manifest cocok, diunggah, dicatat, lalu heartb
   assert.equal(h.kode, 0, h.keluar);
   assert.deepEqual(h.pesan, [], 'sukses tidak mengirim alert');
   for (const envNama of ['staging', 'production']) {
-    const lokal = u.daftar(`backup/${envNama}`);
+    const semua = u.daftar(`backup/${envNama}`);
+    assert.equal(semua.filter((f) => f.endsWith('.terunggah')).length, 1, 'penanda sudah di Drive');
+    const lokal = semua.filter((f) => !f.startsWith('.'));
     assert.equal(lokal.length, 4, lokal.join());
     assert.ok(lokal.every((f) => new RegExp(`^${envNama}_\\d{4}-\\d{2}-\\d{2}T\\d{6}_(n8n\\.dump\\.age|integration\\.dump\\.age|volume\\.tar\\.gz\\.age|manifest\\.txt)$`).test(f)), lokal.join());
     const naik = u.unggahan(envNama);
@@ -211,22 +215,52 @@ test('heartbeat gagal dipanggil: alert dan kode gagal', (t) => {
   assert.match(h.semua, /heartbeat gagal dipanggil \[BACKUP\]/);
 });
 
-test('retensi server: 7 tanggal backup terbaru, hanya sesudah backup berhasil', (t) => {
+test('retensi server: 7 tanggal terbaru; set yang belum sampai ke Drive tidak pernah dibuang', (t) => {
   const u = lingkungan(t);
   mkdirSync(join(u.d, 'backup/production'), { recursive: true });
-  for (let i = 1; i <= 10; i++) u.tulis(`backup/production/production_2026-01-${String(i).padStart(2, '0')}T020000_manifest.txt`, 'x');
+  const hari = (i) => `2026-01-${String(i).padStart(2, '0')}`;
+  for (let i = 1; i <= 10; i++) u.tulis(`backup/production/production_${hari(i)}T020000_manifest.txt`, `set ${i}`);
   u.tulis('backup/production/catatan.txt', 'bukan backup');
+  const tanggal = () => [...new Set(u.daftar('backup/production').filter((f) => f.startsWith('production_')).map((f) => f.slice(11, 21)))].sort();
+
   u.tulis('rclone-gagal');
   u.backup();
-  assert.equal(u.daftar('backup/production').filter((f) => f.startsWith('production_2026-01')).length, 10, 'gagal: tidak ada yang dibuang');
-  u.tulis('rclone-gagal', '', 0o600);
+  assert.equal(tanggal().length, 11, 'unggah gagal: semua disimpan');
+
   rmSync(join(u.d, 'rclone-gagal'));
-  u.backup();
-  const sisa = u.daftar('backup/production');
-  const tanggal = new Set(sisa.filter((f) => f.startsWith('production_')).map((f) => f.slice(11, 21)));
-  assert.equal(tanggal.size, 7, sisa.join());
-  assert.ok(sisa.includes('catatan.txt'), 'nama lain tidak disentuh');
-  assert.ok(![...tanggal].includes('2026-01-01'));
+  const h = u.backup();
+  assert.equal(h.kode, 0, h.keluar);
+  const diDrive = u.unggahan('production').join('\n');
+  for (let i = 1; i <= 10; i++) assert.match(diDrive, new RegExp(`2026/01/production_${hari(i)}T020000_manifest\\.txt`), 'disusulkan');
+  assert.equal(tanggal().length, 7, tanggal().join());
+  assert.ok(!tanggal().includes(hari(1)));
+  assert.ok(u.daftar('backup/production').includes('catatan.txt'), 'nama lain tidak disentuh');
+  const penanda = u.daftar('backup/production').filter((f) => f.endsWith('.terunggah'));
+  assert.ok(!penanda.some((f) => f.includes(hari(1))), 'penanda ikut dibuang');
+});
+
+test('susulan yang gagal: alert dan tanpa heartbeat, backup malam ini tetap tercatat', (t) => {
+  const u = lingkungan(t);
+  mkdirSync(join(u.d, 'backup/production'), { recursive: true });
+  mkdirSync(join(u.d, 'drive/integrasi/production/2026/01'), { recursive: true });
+  u.tulis('backup/production/production_2026-01-01T020000_manifest.txt', 'asli');
+  u.tulis('drive/integrasi/production/2026/01/production_2026-01-01T020000_manifest.txt', 'diubah orang');
+  const h = u.backup();
+  assert.equal(h.kode, 1);
+  assert.match(h.semua, /\[PRODUKSI\][\s\S]*unggah susulan backup yang dulu gagal \[BACKUP\]/);
+  assert.equal(u.baca('detak'), '');
+  assert.equal(u.baca('backup_log').trim().split('\n').length, 2);
+});
+
+test('putaran sebelumnya masih berjalan: tidak ada dump, ada alert', (t) => {
+  const u = lingkungan(t);
+  const pemegang = spawn('flock', [join(u.d, 'kunci'), 'sleep', '30']);
+  t.after(() => pemegang.kill('SIGKILL'));
+  spawnSync('bash', ['-c', `for i in $(seq 100); do flock -n "$1" true || exit 0; sleep 0.05; done; exit 1`, '-', join(u.d, 'kunci')]);
+  const h = u.backup();
+  assert.equal(h.kode, 1);
+  assert.match(h.semua, /\[SERVER\][\s\S]*putaran sebelumnya masih berjalan/);
+  assert.doesNotMatch(u.baca('docker-panggilan'), /pg_dump/);
 });
 
 test('tanpa konfigurasi atau dengan kunci privat: tidak ada dump, ada alert', (t) => {
@@ -270,17 +304,36 @@ test('restore.sh menolak berkas terenkripsi dan berkas yang tidak cocok, sebelum
   assert.equal(u.baca('docker-panggilan'), '');
 });
 
-test('restore.sh bersihkan membuang dump polos yang tertinggal, manifest dibiarkan', (t) => {
+test('uji yang berhenti di tengah lalu bersihkan: tidak ada dump polos yang tertinggal', (t) => {
   const u = lingkungan(t);
-  mkdirSync(join(u.d, 'pulih'));
-  mkdirSync(join(u.d, 'restore'));
-  for (const f of ['n8n.dump', 'integration.dump', 'manifest.txt']) u.tulis(`pulih/${f}`, 'x');
-  u.tulis('restore/folder', `${join(u.d, 'pulih')}\n`);
+  const folder = join(u.d, 'lain');
+  mkdirSync(folder);
+  mkdirSync(join(u.d, 'pulih-baku'));
+  u.tulis('pulih-baku/n8n.dump', 'x');
+  u.tulis('lain/n8n.dump', 'DUMP');
+  u.tulis('lain/integration.dump', 'DUMP');
+  u.tulis('lain/manifest.txt', `versi 1\nenv production\nberkas n8n.dump 1 ${'0'.repeat(64)} ${sha('DUMP')}\nberkas integration.dump 1 ${'0'.repeat(64)} ${sha('DUMP')}\n`);
+  // Kunci enkripsi kosong: uji berhenti sebelum menyentuh apa pun.
+  let h = u.jalan('restore.sh', 'uji', folder);
+  assert.equal(h.kode, 1);
+  assert.match(h.keluar, /64 karakter heksa/);
+  assert.match(h.keluar, /CATATAN dump yang belum terenkripsi masih ada di .*lain/);
+
+  h = u.jalan('restore.sh', 'bersihkan');
+  assert.equal(h.kode, 0, h.keluar);
+  assert.deepEqual(u.daftar('lain'), ['manifest.txt']);
+  assert.deepEqual(u.daftar('pulih-baku'), []);
+  assert.ok(!existsSync(join(u.d, 'catatan')));
+  assert.match(u.baca('docker-panggilan'), /down -v --remove-orphans/);
+});
+
+test('bersihkan sesudah reboot: /run kosong, tetapi staging tetap dinyalakan lagi', (t) => {
+  const u = lingkungan(t);
+  mkdirSync(join(u.d, 'catatan'));
+  u.tulis('catatan/staging-dihentikan');
   const h = u.jalan('restore.sh', 'bersihkan');
   assert.equal(h.kode, 0, h.keluar);
-  assert.deepEqual(u.daftar('pulih'), ['manifest.txt']);
-  assert.ok(!existsSync(join(u.d, 'restore')));
-  assert.match(u.baca('docker-panggilan'), /down -v --remove-orphans/);
+  assert.match(u.baca('docker-panggilan'), /staging\.conf .* start$/m);
 });
 
 test('restore: satu jaringan tertutup, tanpa port, dan workflow dimatikan sebelum n8n', () => {
