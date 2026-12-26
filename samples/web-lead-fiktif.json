@@ -1,0 +1,13 @@
+{
+  "event_id": "01J8Z3K5M2N4P6Q8R0S2T4V6WA",
+  "event_type": "lead.created",
+  "event_version": 1,
+  "source": "web",
+  "occurred_at": "2027-01-15T09:32:00+07:00",
+  "correlation": { "lead_id": "LEAD-CONTOH-0001" },
+  "data": {
+    "nama": "Peserta Contoh",
+    "email": "peserta@contoh.invalid",
+    "telepon": "+62 800-0000-0000"
+  }
+}

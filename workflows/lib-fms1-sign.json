@@ -1,0 +1,74 @@
+{
+  "id": "lib-fms1-sign",
+  "name": "lib-fms1-sign",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "name": "Mulai",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "e39a0a9e-d0a1-515d-bdd5-159f055f5b0e"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map((i) => ({ json: { ...i.json, operasi: 'sign' } }));\n"
+      },
+      "name": "Siapkan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "id": "9a8ecc1a-6eee-509e-b9aa-62fc815ada4c"
+    },
+    {
+      "parameters": {
+        "jsCode": "// FMS1-HMAC-SHA256 (paket F0-6, spesifikasi D-09): sama persis dengan docs/INTEGRATION.md di\n// repo Finance. Bedanya hanya kredensial: key id \"intk_\" dan rahasia \"ints_\" yang diturunkan\n// dari INTEGRATION_MASTER_KEY.\n//\n// Berkas ini satu-satunya sumber. Isinya disalin utuh ke Code node \"FMS1\" di lib-fms1-verify\n// dan lib-fms1-sign, dan CI gagal bila salinannya berbeda (tests/fms1.test.mjs). Sesudah\n// mengubah berkas ini, salin lagi ke kedua node.\nconst crypto = require('crypto');\n\nconst POLA_KEY_ID = /^intk_[0-9a-f]{20}$/;\nconst POLA_NONCE = /^[A-Za-z0-9_-]{16,64}$/;\nconst POLA_TIMESTAMP = /^[0-9]{1,12}$/;\nconst POLA_TANDA_TANGAN = /^[0-9a-f]{64}$/;\nconst SELISIH_MAKSIMUM_DETIK = 300;\n\n// Pengodean persen RFC 3986: hanya A-Z a-z 0-9 - _ . ~ yang tidak dikodekan.\nfunction kodekan(teks) {\n  return encodeURIComponent(teks).replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());\n}\n\n// Dekode satu nama atau nilai query seperti URLSearchParams di sisi Finance: \"+\" berarti\n// spasi. Persen yang rusak melempar galat, dan permintaannya ditolak.\nfunction dekode(teks) {\n  return decodeURIComponent(teks.replace(/\\+/g, ' '));\n}\n\n// \"b=2&a=1\" menjadi [[\"b\",\"2\"],[\"a\",\"1\"]].\nfunction pasanganDariString(query) {\n  return String(query || '')\n    .replace(/^\\?/, '')\n    .split('&')\n    .filter((bagian) => bagian !== '')\n    .map((bagian) => {\n      const sama = bagian.indexOf('=');\n      return sama === -1 ? [dekode(bagian), ''] : [dekode(bagian.slice(0, sama)), dekode(bagian.slice(sama + 1))];\n    });\n}\n\nfunction queryKanonik(pasangan) {\n  return pasangan\n    .map(([nama, nilai]) => [kodekan(nama), kodekan(nilai)])\n    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0))\n    .map(([nama, nilai]) => nama + '=' + nilai)\n    .join('&');\n}\n\nfunction stringKanonik({ method, path, query, timestamp, nonce, badan }) {\n  const pasangan = Array.isArray(query) ? query : pasanganDariString(query);\n  return [\n    'FMS1-HMAC-SHA256',\n    String(method).toUpperCase(),\n    path,\n    queryKanonik(pasangan),\n    String(timestamp),\n    nonce,\n    crypto.createHash('sha256').update(badan || '').digest('hex'),\n  ].join('\\n');\n}\n\nfunction tandaTangan(rahasia, permintaan) {\n  if (!rahasia) throw new Error('rahasia kosong');\n  return crypto.createHmac('sha256', rahasia).update(stringKanonik(permintaan)).digest('hex');\n}\n\n// Rahasia klien tidak disimpan di mana pun: diturunkan dari kunci induk (F0-6).\nfunction rahasiaKlien(kunciInduk, keyId, versi) {\n  if (!kunciInduk) throw new Error('INTEGRATION_MASTER_KEY kosong');\n  const turunan = crypto.createHmac('sha256', kunciInduk)\n    .update('integ-api-secret:v1:' + keyId + ':' + versi)\n    .digest('base64url');\n  return 'ints_' + turunan;\n}\n\n// Pembanding waktu-konstan. Format atau panjang salah menghasilkan false tanpa melempar.\nfunction samaAman(a, b) {\n  if (typeof a !== 'string' || typeof b !== 'string') return false;\n  if (!POLA_TANDA_TANGAN.test(a) || !POLA_TANDA_TANGAN.test(b)) return false;\n  return crypto.timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));\n}\n\n// Satu permintaan masuk: apakah tanda tangannya cocok. Badan dikirim sebagai base64 dari\n// byte mentah. Masukan yang tidak bisa diolah dianggap tidak cocok, bukan galat.\nfunction periksaTandaTangan(kunciInduk, masuk) {\n  try {\n    const rahasia = rahasiaKlien(kunciInduk, masuk.key_id, masuk.secret_version);\n    const harapan = tandaTangan(rahasia, {\n      method: masuk.method,\n      path: masuk.path,\n      query: masuk.query,\n      timestamp: masuk.timestamp,\n      nonce: masuk.nonce,\n      badan: Buffer.from(masuk.body_b64 || '', 'base64'),\n    });\n    return samaAman(harapan, masuk.signature);\n  } catch (galat) {\n    if (galat instanceof URIError) return false;\n    throw galat;\n  }\n}\n\n// Header untuk satu permintaan keluar (dipakai lib-fms1-sign, mulai fase B).\nfunction headerBertanda(kunciInduk, keluar) {\n  const rahasia = rahasiaKlien(kunciInduk, keluar.key_id, keluar.secret_version || 1);\n  const timestamp = String(keluar.timestamp || Math.floor(Date.now() / 1000));\n  const nonce = keluar.nonce || crypto.randomBytes(16).toString('hex');\n  const header = {\n    'X-FMS-Key': keluar.key_id,\n    'X-FMS-Timestamp': timestamp,\n    'X-FMS-Nonce': nonce,\n    'X-FMS-Signature': tandaTangan(rahasia, {\n      method: keluar.method,\n      path: keluar.path,\n      query: keluar.query,\n      timestamp,\n      nonce,\n      badan: keluar.body_b64 ? Buffer.from(keluar.body_b64, 'base64') : keluar.body,\n    }),\n  };\n  if (keluar.idempotency_key) header['Idempotency-Key'] = keluar.idempotency_key;\n  return header;\n}\n\n// Di n8n berkas ini adalah isi Code node; di luar n8n berkas ini modul biasa.\nif (typeof $input === 'undefined') {\n  module.exports = {\n    POLA_KEY_ID, POLA_NONCE, POLA_TIMESTAMP, POLA_TANDA_TANGAN, SELISIH_MAKSIMUM_DETIK,\n    kodekan, pasanganDariString, queryKanonik, stringKanonik, tandaTangan, rahasiaKlien,\n    samaAman, periksaTandaTangan, headerBertanda,\n  };\n} else {\n  // Rahasia diturunkan di sini dan tidak pernah dikeluarkan sebagai data node.\n  return $input.all().map((item) => {\n    const masuk = item.json;\n    if (masuk.operasi === 'sign') {\n      return { json: { headers: headerBertanda($env.INTEGRATION_MASTER_KEY, masuk) } };\n    }\n    return { json: { ...masuk, tanda_tangan_cocok: periksaTandaTangan($env.INTEGRATION_MASTER_KEY, masuk) } };\n  });\n}\n"
+      },
+      "name": "FMS1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "id": "f52be90e-4ea9-5cc7-bdf4-b5c8c150e5a2"
+    }
+  ],
+  "connections": {
+    "Mulai": {
+      "main": [
+        [
+          {
+            "node": "Siapkan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Siapkan": {
+      "main": [
+        [
+          {
+            "node": "FMS1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

@@ -1,6 +1,6 @@
 # Log Keputusan
 
-Sumber: "Instruksi Developer Fase 0 — Infrastruktur Integrasi n8n" (24 Des 2026), termasuk revisi v1.1 sampai v1.4.
+Sumber: "Instruksi Developer Fase 0 — Infrastruktur Integrasi n8n" (24 Des 2026), termasuk revisi v1.1 sampai v1.6.
 Hanya sesi perencana dan pemilik yang mengubah keputusan.
 
 ## Keputusan dan asumsi
@@ -168,6 +168,30 @@ Jawaban perencana (26 Des 2026) atas sembilan pertanyaan developer di PR F0-4.
 | D-40 | No. 8: batas koneksi atau memori Caddy | Ditunda, dibahas bersama rate limit (D-14) sebelum go-live fase B |
 | D-41 | No. 9: angka teknis lain (prioritas nftables -150, tunggu jail 30 × 1 detik, tunggu log dan aturan blokir 10 × 1 detik) | Disetujui |
 
+## Keputusan revisi v1.5 (D-42 sampai D-47)
+
+Jawaban perencana (26 Des 2026) atas lima pertanyaan developer di PR F0-5 dan temuan audit
+F0-5 m-2.
+
+| Kode | Pertanyaan | Keputusan |
+| --- | --- | --- |
+| D-42 | No. 1: `schema_migrations` hanya-baca bagi `integ_app` | Disetujui |
+| D-43 | No. 2: penghapusan metadata `event_inbox` setelah 12 bulan | `integ_app` tidak diberi `DELETE`. Dibuat fungsi `SECURITY DEFINER` milik `integ_owner` yang hanya menghapus baris berumur lebih dari 12 bulan, lewat migrasi baru, dan `integ_app` hanya diberi hak `EXECUTE`. Dikerjakan di PR F0-6 bersama `00-housekeeping` |
+| D-44 | **No. 3: mode workflow sistem** | `config.mode` **hanya untuk router (`00-router-*`) dan konsumen.** Workflow sistem (`00-error-handler`, `00-dispatcher`, `00-retry-failed`, `00-housekeeping`, `00-daily-summary`) dikendalikan lewat status aktif di n8n sesuai `workflows/manifest.json`, dan **selalu aktif** di kedua environment. Baris `mode` untuk workflow sistem dihapus lewat migrasi baru di PR F0-6. Alasannya: error handler yang ikut mati berarti event gagal tidak tercatat |
+| D-45 | No. 4: batas waktu yang bisa dilepas sendiri oleh `integ_app` | Risiko diterima. Tujuannya menahan query macet, dan perubahan yang menetap tertangkap `periksa` |
+| D-46 | No. 5: `/api/v1` dan `mcp-registry` | `/api/v1` diterima, karena hanya terjangkau lewat SSH tunnel dengan sesi login. `mcp-registry` dimatikan di F0-6 setelah diuji tidak mengganggu editor |
+| D-47 | **Temuan m-2: data pribadi di `failed_events` tanpa batas umur** | `00-housekeeping` mengosongkan `payload` baris berstatus `resolved` yang berumur lebih dari 90 hari, dan mencatat waktunya di kolom baru `payload_redacted_at` (ditambahkan lewat migrasi di PR F0-6). Baris yang belum `resolved` tetap menyimpan payload karena masih dibutuhkan untuk proses ulang. Baris `dead` yang belum ditangani lebih dari 30 hari terus muncul di ringkasan harian sampai diselesaikan |
+
+## Keputusan revisi v1.6 (D-48 sampai D-50)
+
+Penegasan perencana sebelum F0-6 (26 Des 2026).
+
+| Kode | Hal | Keputusan |
+| --- | --- | --- |
+| D-48 | Bukti F0-6 butuh alert Telegram, tetapi kredensial Telegram baru disiapkan di F0-7 | Kredensial Telegram **staging** dimajukan ke F0-6, memakai bot @TrilogikaAlert_bot dan grup “Integrasi Trilogika” yang sama. Setiap alert dari staging diawali label `[STAGING]`. Pemilik memasukkan token dan chat ID ke n8n staging. Kredensial produksi dan `monitor.sh` di host tetap di F0-7 |
+| D-49 | D-44 memakai `workflows/manifest.json`, tetapi berkas itu baru dibuat di F0-9 | Manifest dibuat di F0-6 dan memuat semua workflow F0-6 beserta status aktifnya per environment. Skrip impor/ekspor dan pemeriksa drift tetap di F0-9 |
+| D-50 | D-44 menyebut workflow sistem selalu aktif di kedua environment | Di F0-6, workflow hanya dipasang dan diaktifkan di **staging**. Produksi menyusul lewat siklus promosi F0-9. Aturan “selalu aktif di kedua environment” berlaku penuh sejak promosi pertama ke produksi. Sampai saat itu, n8n produksi belum berisi workflow dan tidak menerima event |
+
 ## Keputusan pemilik di luar tabel
 
 - 24 Des 2026: repo `n8n-TE` tetap **public** untuk fase awal, dikonfirmasi lagi oleh
@@ -180,6 +204,9 @@ Jawaban perencana (26 Des 2026) atas sembilan pertanyaan developer di PR F0-4.
   bukti 2FA tidak menahan merge F0-3. Risiko selama ditunda dan saran auditor ada di
   `docs/audit/AUDIT-F0-3.md`. Waktu UAT dan batas wajib 2FA kemudian
   ditetapkan di D-32 (revisi v1.3).
+- 26 Des 2026: 2FA akun owner wajib aktif **paling lambat saat UAT Fase 0**. Syarat
+  "sebelum kredensial asli pertama dimasukkan ke n8n" di D-32 **tidak berlaku lagi**.
+  Bagian lain D-32 tetap: gate Fase 0 mensyaratkan owner ber-2FA.
 
 ## Versi
 
@@ -459,3 +486,59 @@ Diuji di n8n 3.7.6.
   butir D-26. Diajukan ke perencana di PR.
 - Saat membuat akun owner, editor bisa mengirim alamat email ke `api.n8n.io` kalau kotak
   persetujuan dicentang. Akun owner di server sudah dibuat sejak F0-3.
+
+## Catatan developer F0-6
+
+Bukan keputusan. Penafsiran dan pilihan teknis yang dipakai di F0-6. Yang perlu jawaban
+perencana ada di PR.
+
+### Router dan autentikasi
+
+- Urutan pemeriksaan: mode (503) → bentuk header, timestamp, klien aktif, IP, tanda tangan,
+  nonce (401) → sumber dan scope (403) → `Content-Type` (415) → amplop dan
+  `Idempotency-Key` (422) → simpan (200 `duplicate` atau 202 `accepted`). Sampai tanda tangan
+  cocok, database hanya dibaca.
+- Nonce dicatat sesudah tanda tangan cocok, lewat `insert ... on conflict do nothing`. Dua
+  permintaan kembar yang datang bersamaan: hanya satu yang lolos.
+- Query ditolak (401): n8n tidak meneruskan query mentah, jadi tidak bisa diverifikasi.
+- Mode `shadow` pada router diperlakukan sama dengan `live` (terima dan simpan). Perbedaan
+  shadow dan live ada di konsumen.
+- Daftar IP klien (`allowed_ips`) memakai entri terakhir `X-Forwarded-For`, yaitu alamat yang
+  dilihat Caddy. Pemanggil lewat SSH tunnel bisa memalsukannya, tetapi itu hanya admin.
+- `event_id` wajib ULID huruf besar, supaya `duplicate` tidak bisa dilewati dengan mengubah
+  huruf.
+
+### Perilaku n8n 3.7.6 yang diuji dan memengaruhi rancangan
+
+- Badan `application/json` yang rusak dijawab 422 oleh n8n sebelum workflow berjalan. Karena
+  itu uji badan separuh (D-39) memakai separuh badan yang masih JSON sah: ditolak 401 oleh
+  tanda tangan.
+- Unggahan terputus dengan jenis konten selain JSON membuat eksekusi galat di node Webhook.
+  `00-error-handler` mengabaikan galat di node itu: kalau tidak, siapa pun bisa menulis
+  `failed_events` dan memicu alert tanpa tanda tangan (bertentangan dengan D-14).
+- Referensi kredensial tanpa kunci `id` bisa terikat diam-diam ke kredensial lain yang
+  sejenis. Semua workflow menulis `"id": null` dan CI memeriksanya.
+- Impor ulang mematikan workflow yang diimpor. Setiap impor diikuti publish ulang sesuai
+  urutan `manifest.json`.
+- Galat dilaporkan satu kali: pustaka (`lib-*`) dan konsumen tidak memasang errorWorkflow;
+  pemanggilnya yang melapor.
+
+### Workflow tambahan di luar daftar instruksi
+
+- `lib-router`: logika router di satu tempat; enam `00-router-*` hanya menerima, memanggil,
+  dan menjawab.
+- `00-dispatcher`: diminta D-11.
+
+### Angka dan nilai baru
+
+Disimpan di tabel `config` (migrasi 0004), bisa diubah tanpa mengubah workflow:
+
+| Kunci | Nilai | Dasar |
+| --- | --- | --- |
+| `retention.failed_events_resolved_payload_days` | 90 | D-47 |
+| `summary.dead_lama_days` | 30 | D-47 |
+| `alert.dedupe_minutes` | 15 | Instruksi F0-6 |
+| `mode.99-template-consumer` | staging `live`, produksi `off` | Diperlukan uji F0-6; diajukan di PR |
+
+Di workflow: sewa 10 menit untuk baris yang sedang diulang (sama dengan klaim D-12), dan
+jadwal sesuai instruksi (2 menit, 15 menit, 03.00, 07.00 WIB).

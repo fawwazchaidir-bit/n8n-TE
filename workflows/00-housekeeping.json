@@ -1,0 +1,68 @@
+{
+  "id": "00-housekeeping",
+  "name": "00-housekeeping",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 3 * * *"
+            }
+          ]
+        }
+      },
+      "name": "Harian 03.00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "bfcdcef6-6aa0-5d24-89d9-461662394152"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select * from bersihkan_data($1)",
+        "options": {
+          "queryReplacement": "={{ [$env.INTEG_ENV] }}"
+        }
+      },
+      "name": "Bersihkan",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": null,
+          "name": "integ_app (Integration DB)"
+        }
+      },
+      "id": "64bd0f34-ed2a-59da-b653-a80155082d8f"
+    }
+  ],
+  "connections": {
+    "Harian 03.00": {
+      "main": [
+        [
+          {
+            "node": "Bersihkan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "00-error-handler"
+  },
+  "pinData": {}
+}

@@ -1,0 +1,50 @@
+{
+  "id": "lib-normalize-phone",
+  "name": "lib-normalize-phone",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "name": "Mulai",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "9c2740f1-35f8-583c-83f5-49994d3e412d"
+    },
+    {
+      "parameters": {
+        "jsCode": "// \"08xx\" menjadi \"628xx\", \"+62\" menjadi \"62\", karakter bukan angka dibuang.\n// Panjang di luar 10-15 digit menghasilkan null.\nreturn $input.all().map((item) => {\n  let angka = String(item.json.phone ?? '').replace(/\\D/g, '');\n  if (angka.startsWith('08')) angka = '62' + angka.slice(1);\n  return { json: { ...item.json, phone_normalized: /^\\d{10,15}$/.test(angka) ? angka : null } };\n});\n"
+      },
+      "name": "Normalisasi",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "id": "1d8ab245-9377-5fee-83e1-20f66cabfcb0"
+    }
+  ],
+  "connections": {
+    "Mulai": {
+      "main": [
+        [
+          {
+            "node": "Normalisasi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

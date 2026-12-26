@@ -40,6 +40,7 @@ Runbook berada di `docs/runbook/` dan ditambahkan oleh paketnya masing-masing.
 | `03-backup-restore.md` | F0-8 |
 | `04-promosi-workflow.md` | F0-9 |
 | `05-insiden.md` | F0-7 |
+| [`06-workflow-staging.md`](docs/runbook/06-workflow-staging.md) | F0-6 |
 
 ## Pemeriksaan otomatis
 
@@ -52,7 +53,7 @@ Runbook berada di `docs/runbook/` dan ditambahkan oleh paketnya masing-masing.
 | Validasi JSON di `workflows/`, `samples/`, dan `infra/` | F0-1, ada isi sejak F0-3 |
 | Validasi Docker Compose, image terkunci versi dan digest, dan Caddyfile | F0-3 |
 | Migrasi dijalankan dua kali di Postgres 17 sementara | F0-5 |
-| Tes vektor tanda tangan | F0-6 |
+| Tes vektor tanda tangan dan isi workflow (`tests/*.test.mjs`) | F0-6 |
 
 Pemeriksaan yang berkasnya belum ada dilewati dan tercatat sebagai `notice` di run CI.
 

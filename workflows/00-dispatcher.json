@@ -1,0 +1,381 @@
+{
+  "id": "00-dispatcher",
+  "name": "00-dispatcher",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/2 * * * *"
+            }
+          ]
+        }
+      },
+      "name": "Tiap 2 menit",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        -100
+      ],
+      "id": "d2ccec77-5166-5843-853a-1751cf023db9"
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "name": "Dipanggil",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        100
+      ],
+      "id": "7031f11c-544d-5fe8-9390-918bc8782de3"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select event_id, source, event_type, payload from event_inbox\nwhere status = 'received'\n  and case when $1 = '' then received_at < now() - interval '2 minutes' else event_id = $1 end\norder by received_at, event_id",
+        "options": {
+          "queryReplacement": "={{ [$json.event_id || ''] }}"
+        }
+      },
+      "name": "Ambil",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": null,
+          "name": "integ_app (Integration DB)"
+        }
+      },
+      "id": "cd8375ec-7738-5c4e-a632-ea8f74ea30c4"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Satu-satunya peta event_type ke konsumen. Konsumen baru ditambahkan di sini.\nconst PETA = { 'test.ping': '99-template-consumer' };\nreturn $input.all().map((i) => ({ json: {\n  ...i.json,\n  consumer: Object.prototype.hasOwnProperty.call(PETA, i.json.event_type) ? PETA[i.json.event_type] : '',\n} }));\n"
+      },
+      "name": "Rute",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "id": "afa8cf29-a26b-5fea-a6e4-40bdcf9f7063"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "93ea73d6-b092-5da8-90e7-a2b20c38a6a4",
+              "leftValue": "={{ $json.consumer !== '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Dikenal?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        0
+      ],
+      "id": "eb06e04d-83ba-5209-8764-6e9d3907b258"
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "={{ $json.consumer }}",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {}
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "name": "Teruskan",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        -100
+      ],
+      "onError": "continueErrorOutput",
+      "id": "17bf1aed-22a7-532b-974a-286f9e15f8a5"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "update event_inbox set status = 'dispatched', dispatched_at = now()\nwhere event_id = $1 and status = 'received' and $2 <> 'sedang'",
+        "options": {
+          "queryReplacement": "={{ [$json.event_id, $json.hasil] }}"
+        }
+      },
+      "name": "Tandai dispatched",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1100,
+        -160
+      ],
+      "credentials": {
+        "postgres": {
+          "id": null,
+          "name": "integ_app (Integration DB)"
+        }
+      },
+      "id": "e259a5ed-ccd0-532a-bab3-5ef8e7fadc7f"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map((i) => ({ json: {\n  level: 'GAGAL',\n  workflow: $workflow.name,\n  event_type: '',\n  ref: '',\n  pesan: 'konsumen tidak bisa dijalankan: ' + String(i.json.error || 'sebab tidak diketahui'),\n  catat: true,\n} }));\n"
+      },
+      "name": "Konsumen rusak",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        -20
+      ],
+      "id": "d9759500-0da7-5db9-bbbc-13a08626427c"
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "00-error-handler",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {}
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "name": "Lapor rusak",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1320,
+        -20
+      ],
+      "id": "25a0ba04-73fa-5c22-84db-5a656c9bd885"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "update event_inbox set status = 'skipped', dispatched_at = now()\nwhere event_id = $1 and status = 'received'\nreturning event_id, event_type",
+        "options": {
+          "queryReplacement": "={{ [$json.event_id] }}"
+        }
+      },
+      "name": "Tandai skipped",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        880,
+        140
+      ],
+      "credentials": {
+        "postgres": {
+          "id": null,
+          "name": "integ_app (Integration DB)"
+        }
+      },
+      "id": "bb640e75-256b-5def-9ce2-b26913ac8c80"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().filter((i) => i.json.event_id).map((i) => ({ json: {\n  level: 'INFO',\n  workflow: $workflow.name,\n  event_type: i.json.event_type,\n  ref: i.json.event_id,\n  pesan: 'jenis event tidak dikenal, ditandai skipped',\n} }));\n"
+      },
+      "name": "Jenis asing",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        140
+      ],
+      "id": "1b611b5d-3c77-5ab8-a9c6-390a9c4591af"
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "00-error-handler",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {}
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "name": "Lapor asing",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1320,
+        140
+      ],
+      "id": "3e26789f-a287-513c-94b7-a6f30528bdca"
+    }
+  ],
+  "connections": {
+    "Tiap 2 menit": {
+      "main": [
+        [
+          {
+            "node": "Ambil",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dipanggil": {
+      "main": [
+        [
+          {
+            "node": "Ambil",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ambil": {
+      "main": [
+        [
+          {
+            "node": "Rute",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rute": {
+      "main": [
+        [
+          {
+            "node": "Dikenal?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dikenal?": {
+      "main": [
+        [
+          {
+            "node": "Teruskan",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tandai skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Teruskan": {
+      "main": [
+        [
+          {
+            "node": "Tandai dispatched",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Konsumen rusak",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Konsumen rusak": {
+      "main": [
+        [
+          {
+            "node": "Lapor rusak",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tandai skipped": {
+      "main": [
+        [
+          {
+            "node": "Jenis asing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Jenis asing": {
+      "main": [
+        [
+          {
+            "node": "Lapor asing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "00-error-handler"
+  },
+  "pinData": {}
+}

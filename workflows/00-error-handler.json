@@ -1,0 +1,267 @@
+{
+  "id": "00-error-handler",
+  "name": "00-error-handler",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {},
+      "name": "Galat",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -100
+      ],
+      "id": "98fbbd58-cb1f-57e5-9ef0-159efa4754b1"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Data dari Error Trigger. Hanya nama workflow, node, dan pesan galat yang dibawa.\nconst d = $input.first().json;\nconst wf = (d.workflow && (d.workflow.name || d.workflow.id)) || 'tidak dikenal';\nconst galat = (d.execution && d.execution.error) || (d.trigger && d.trigger.error) || {};\nconst node = d.execution && d.execution.lastNodeExecuted;\n// Unggahan yang terputus gagal di node Webhook router, sebelum tanda tangan bisa diperiksa.\n// Siapa pun bisa memicunya, jadi tidak boleh menulis database atau mengirim alert (D-14).\nif (node === 'Webhook' && String(wf).startsWith('00-router-')) return [];\n// Pesan galat bisa mengutip data. Disaring sebelum disimpan maupun dikirim.\nconst bersih = (t) => String(t || '')\n  .replace(/[\\r\\n]+/g, ' ')\n  .replace(/[^\\s@]+@[^\\s@]+/g, '[email]')\n  .replace(/\\+?\\d[\\d\\s().-]{7,}\\d/g, '[angka]')\n  .replace(/=\\([^)]*\\)/g, '=(...)')\n  .replace(/\"[^\"]{25,}\"/g, '\"...\"')\n  .slice(0, 300);\nreturn [{ json: {\n  level: 'GAGAL',\n  workflow: wf,\n  event_type: '',\n  ref: String((d.execution && d.execution.id) || ''),\n  pesan: bersih([node ? 'node ' + node : '', galat.message || ''].filter(Boolean).join(': ')),\n  catat: true,\n} }];\n"
+      },
+      "name": "Dari galat",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        -100
+      ],
+      "id": "e1babdd2-10b8-5b97-bcf3-43ef616d795e"
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "name": "Lapor",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        100
+      ],
+      "id": "e83510bf-a556-5c00-8c6d-73df28ef1a3c"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Alert tidak memuat data pribadi: hanya kode workflow, jenis event, ID referensi, dan\n// pesan galat yang sudah disaring.\nconst crypto = require('crypto');\nconst a = $('Dari galat').isExecuted ? $('Dari galat').first().json : $input.first().json;\nconst bersih = (t) => String(t || '')\n  .replace(/[\\r\\n]+/g, ' ')\n  .replace(/[^\\s@]+@[^\\s@]+/g, '[email]')\n  .replace(/\\+?\\d[\\d\\s().-]{7,}\\d/g, '[angka]')\n  .replace(/=\\([^)]*\\)/g, '=(...)')\n  .replace(/\"[^\"]{25,}\"/g, '\"...\"')\n  .slice(0, 300);\nconst level = String(a.level || 'GAGAL');\nconst workflow = String(a.workflow || 'tidak dikenal');\nconst jenis = String(a.event_type || '');\nconst ref = String(a.ref || '');\n// Ringkasan disusun dari angka saja, jadi tidak disaring dan boleh berbaris.\nconst pesan = level === 'RINGKASAN' ? String(a.pesan || '') : bersih(a.pesan);\nconst label = $env.INTEG_ENV === 'staging' ? '[STAGING] ' : '';\nconst baris = [\n  label + level,\n  'Workflow: ' + workflow,\n  jenis ? 'Jenis event: ' + jenis : '',\n  ref ? 'Ref: ' + ref : '',\n  pesan,\n  bersih(a.rincian),\n].filter(Boolean);\nconst teks = baris.join('\\n').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n// Ref dan rincian tidak ikut: kejadian yang sama untuk event atau percobaan berbeda\n// dihitung, tidak dikirim ulang.\nconst fingerprint = crypto.createHash('sha256').update([level, workflow, jenis, pesan].join('|')).digest('hex');\nreturn [{ json: { env: $env.INTEG_ENV, level, workflow, fingerprint, teks, pesan, catat: a.catat === true } }];\n"
+      },
+      "name": "Susun alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "id": "e2db425b-cc2b-562a-b995-2b1d1a0e3205"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select case when $1::boolean then catat_galat_workflow($2, $3) end as failed_id",
+        "options": {
+          "queryReplacement": "={{ [$json.catat, $json.workflow, $json.pesan] }}"
+        }
+      },
+      "name": "Catat galat",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        660,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": null,
+          "name": "integ_app (Integration DB)"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "id": "4bc6b745-78c6-5cd5-a991-fa8616cae24b"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select a.kirim, (select value #>> '{}' from config where key = 'alert.telegram_chat_id' and env = $1) as chat_id\nfrom catat_alert($1, $2, $3, $4, $5) a",
+        "options": {
+          "queryReplacement": "={{ ['env', 'level', 'workflow', 'fingerprint', 'teks'].map((k) => $('Susun alert').first().json[k]) }}"
+        }
+      },
+      "name": "Dedup",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        880,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": null,
+          "name": "integ_app (Integration DB)"
+        }
+      },
+      "id": "5fd8c542-7d8f-5099-8caf-e7c4752de641"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "93baceca-1a98-5968-b91e-72f57a2e36d7",
+              "leftValue": "={{ $json.kirim === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Kirim?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        0
+      ],
+      "id": "adbd27d8-143b-5bb3-acec-717736a76a6c"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $('Susun alert').first().json.teks }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true
+        }
+      },
+      "name": "Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1320,
+        -60
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": null,
+          "name": "Telegram Integrasi"
+        }
+      },
+      "id": "7108bb93-2dec-56bc-8fbf-32acde0a6cf5"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { kirim: false } }];\n"
+      },
+      "name": "Diredam",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        120
+      ],
+      "id": "89a684cf-7559-57d5-a203-daef8c789364"
+    }
+  ],
+  "connections": {
+    "Galat": {
+      "main": [
+        [
+          {
+            "node": "Dari galat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dari galat": {
+      "main": [
+        [
+          {
+            "node": "Susun alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lapor": {
+      "main": [
+        [
+          {
+            "node": "Susun alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Susun alert": {
+      "main": [
+        [
+          {
+            "node": "Catat galat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Catat galat": {
+      "main": [
+        [
+          {
+            "node": "Dedup",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dedup": {
+      "main": [
+        [
+          {
+            "node": "Kirim?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kirim?": {
+      "main": [
+        [
+          {
+            "node": "Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Diredam",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

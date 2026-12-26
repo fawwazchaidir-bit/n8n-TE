@@ -1,0 +1,130 @@
+{
+  "id": "00-daily-summary",
+  "name": "00-daily-summary",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 * * *"
+            }
+          ]
+        }
+      },
+      "name": "Harian 07.00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "2ca3c1a9-9a19-5525-b7e2-35fe1e9d9266"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select * from ringkasan_harian($1)",
+        "options": {
+          "queryReplacement": "={{ [$env.INTEG_ENV] }}"
+        }
+      },
+      "name": "Hitung",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": null,
+          "name": "integ_app (Integration DB)"
+        }
+      },
+      "alwaysOutputData": true,
+      "id": "10eaa8e5-64c2-571d-968c-dbed26ca0652"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Hanya angka per sumber. Tidak ada isi event.\nconst baris = $input.all().map((i) => i.json).filter((r) => r.sumber);\nconst isi = baris.map((r) => r.sumber + ': diterima ' + r.diterima + ', gagal ' + r.gagal + ', dead ' + r.dead\n  + (Number(r.dead_lama) > 0 ? ' (lama ' + r.dead_lama + ')' : ''));\nreturn [{ json: {\n  level: 'RINGKASAN',\n  workflow: $workflow.name,\n  event_type: '',\n  ref: '',\n  pesan: ['24 jam terakhir', ...(isi.length ? isi : ['tidak ada event dan tidak ada kegagalan'])].join('\\n'),\n} }];\n"
+      },
+      "name": "Susun",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "id": "6ef42e4d-0255-5ff9-b5a5-2da9ce8052c0"
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "00-error-handler",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {}
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "name": "Lapor",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        660,
+        0
+      ],
+      "id": "866513f2-8c0c-595c-9e05-b38026f25e4a"
+    }
+  ],
+  "connections": {
+    "Harian 07.00": {
+      "main": [
+        [
+          {
+            "node": "Hitung",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hitung": {
+      "main": [
+        [
+          {
+            "node": "Susun",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Susun": {
+      "main": [
+        [
+          {
+            "node": "Lapor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "00-error-handler"
+  },
+  "pinData": {}
+}

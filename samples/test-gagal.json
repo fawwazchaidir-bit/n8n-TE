@@ -1,0 +1,8 @@
+{
+  "event_id": "01J8Z3K5M2N4P6Q8R0S2T4V6W9",
+  "event_type": "test.ping",
+  "event_version": 1,
+  "source": "test",
+  "occurred_at": "2027-01-15T09:31:00+07:00",
+  "data": { "pesan": "konsumen sengaja digagalkan", "simulasi_gagal": true }
+}

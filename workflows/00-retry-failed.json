@@ -1,0 +1,221 @@
+{
+  "id": "00-retry-failed",
+  "name": "00-retry-failed",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/15 * * * *"
+            }
+          ]
+        }
+      },
+      "name": "Tiap 15 menit",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "f1b8d6ec-d6a3-5187-bd60-14f7010a32ea"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select event_id, consumer, payload from ambil_ulang($1)",
+        "options": {
+          "queryReplacement": "={{ [$env.INTEG_ENV] }}"
+        }
+      },
+      "name": "Ambil",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": null,
+          "name": "integ_app (Integration DB)"
+        }
+      },
+      "id": "ef3f49d7-df13-5e87-9dbd-a1ee55fca2d2"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map((i) => ({ json: {\n  event_id: i.json.event_id,\n  consumer: i.json.consumer,\n  payload: i.json.payload,\n  source: (i.json.payload && i.json.payload.source) || '',\n  event_type: (i.json.payload && i.json.payload.event_type) || '',\n} }));\n"
+      },
+      "name": "Siapkan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "id": "bbebc095-3195-5804-8d91-464472de9acd"
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "={{ $json.consumer }}",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {}
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "name": "Ulangi",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        660,
+        0
+      ],
+      "onError": "continueErrorOutput",
+      "id": "3c14172b-3117-5e51-aca0-f6c88dc23b15"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select catat_selesai($1, $2, 'done') where $3 = 'sudah'",
+        "options": {
+          "queryReplacement": "={{ [$json.event_id, '99-template-consumer', $json.hasil] }}"
+        }
+      },
+      "name": "Tutup yang sudah selesai",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        880,
+        -80
+      ],
+      "credentials": {
+        "postgres": {
+          "id": null,
+          "name": "integ_app (Integration DB)"
+        }
+      },
+      "id": "2d47c064-fe5c-5280-bcfc-f691cec30dd7"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map((i) => ({ json: {\n  level: 'GAGAL',\n  workflow: $workflow.name,\n  event_type: '',\n  ref: '',\n  pesan: 'konsumen tidak bisa dijalankan: ' + String(i.json.error || 'sebab tidak diketahui'),\n  catat: true,\n} }));\n"
+      },
+      "name": "Konsumen rusak",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        100
+      ],
+      "id": "d9d31240-42da-5439-bcd4-3a741b10816a"
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "00-error-handler",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {}
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "name": "Lapor rusak",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1100,
+        100
+      ],
+      "id": "027e603d-9abf-591d-80be-f69027fc7d2f"
+    }
+  ],
+  "connections": {
+    "Tiap 15 menit": {
+      "main": [
+        [
+          {
+            "node": "Ambil",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ambil": {
+      "main": [
+        [
+          {
+            "node": "Siapkan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Siapkan": {
+      "main": [
+        [
+          {
+            "node": "Ulangi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ulangi": {
+      "main": [
+        [
+          {
+            "node": "Tutup yang sudah selesai",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Konsumen rusak",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Konsumen rusak": {
+      "main": [
+        [
+          {
+            "node": "Lapor rusak",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "00-error-handler"
+  },
+  "pinData": {}
+}
