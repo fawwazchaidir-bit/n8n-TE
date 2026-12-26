@@ -255,3 +255,17 @@ Menandai galat workflow sudah ditangani (tidak dihapus):
 ```bash
 dc exec -T postgres psql -U integ_app -d integration -X -c "update failed_events set status = 'resolved', resolved_at = now(), resolved_by = 'pemilik', note = 'galat workflow ditangani' where status = 'dead' and event_id is null"
 ```
+
+Memproses ulang event `dead` sesudah penyebabnya diperbaiki. Konsumennya harus `live`. Hitungan
+percobaan tidak mulai dari nol: satu kegagalan lagi langsung `dead`. Mengubah baris di
+`event_inbox` tidak berpengaruh; yang diubah baris `failed_events`. Lihat dulu nomor barisnya:
+
+```bash
+dc exec -T postgres psql -U integ_app -d integration -X -c "select id, event_id, consumer, attempts, error from failed_events where status = 'dead' and event_id is not null order by id"
+```
+
+Lalu kembalikan satu baris ke antrean. Retry mengambilnya paling lambat 15 menit kemudian:
+
+```bash
+read -rp 'ID baris failed_events: ' ID && echo "update failed_events set status = 'pending', next_attempt_at = now(), note = 'proses ulang' where id = :'id'::bigint and status = 'dead' returning id, event_id" | dc exec -T postgres psql -U integ_app -d integration -X -v ON_ERROR_STOP=1 -v id="$ID"
+```

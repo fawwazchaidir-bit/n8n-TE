@@ -526,8 +526,10 @@ perencana ada di PR.
   "Ke dispatcher" (hanya jalan sesudah 202). Galat lain bisa terjadi sebelum tanda tangan
   terbukti dan bisa dipicu siapa pun: unggahan terputus, n8n mati di tengah eksekusi,
   `lib-router` sedang diimpor ulang (D-14). Galat penyimpanan ke `event_inbox`, yang terjadi
-  sesudah tanda tangan terbukti, dilaporkan `lib-router` sendiri dan dijawab 500. Matinya n8n
-  baru ketahuan lewat `monitor.sh` (F0-7).
+  sesudah tanda tangan terbukti, dilaporkan `lib-router` sendiri dan dijawab 500. Akibatnya
+  gangguan di tahap verifikasi (misalnya hak database dicabut) juga tidak memicu alert:
+  pengirim mendapat 500, dan jejaknya hanya di **Executions** n8n. Matinya n8n baru ketahuan
+  lewat `monitor.sh` (F0-7).
 - Dispatcher dan retry tidak memegang badan event, hanya ID, sumber, dan jenisnya. Konsumen
   memuat badannya sendiri sesudah mengklaim, satu per eksekusi. Dalam uji, memuat banyak
   badan sekaligus mematikan task runner (120 event 250 KB) atau n8n sendiri (20 badan 860 KB
@@ -561,7 +563,9 @@ perencana ada di PR.
   siapa pun. Dua putaran dispatcher yang tumpang tindih (daftar basi) lalu mengulang event
   yang baru gagal di luar jadwal dan menghabiskan jatah percobaannya. Template konsumen
   menambah satu syarat: baris `failed` tidak bisa diklaim selama `failed_events`-nya
-  `pending` atau `dead`. Sewa 10 menit tidak berubah. Diajukan di PR.
+  `pending` atau `dead`. Sewa 10 menit tidak berubah. Diajukan di PR. Celah sisa: klaim yang
+  tiba tepat saat kegagalan sedang disimpan (belum commit) masih bisa mengulang event itu
+  sekali di luar jadwal.
 - Waktu retry berikutnya dibulatkan ke menit, supaya tidak meleset satu putaran 15 menit.
 - Unggahan terputus, apa pun jenis kontennya, membuat eksekusi galat di node Webhook. Ini
   salah satu sebab galat router tidak dicatat (lihat di atas).

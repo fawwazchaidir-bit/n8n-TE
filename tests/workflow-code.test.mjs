@@ -155,6 +155,29 @@ test('alert disaring dari email, nomor, dan nilai baris database', () => {
   assert.match(alert.teks, /01J8Z3K5M2N4P6Q8R0S2T4V6W8/);
 });
 
+test('nilai panjang berkutip disamarkan walau ada kutip nama kolom di depannya', () => {
+  const pesan = (p) => jalankan('00-error-handler', 'Susun alert', {
+    env: { INTEG_ENV: 'staging' }, masuk: [{ level: 'GAGAL', workflow: '99-x', pesan: p }],
+  })[0].pesan;
+  const nilai = 'Budi Contoh Fiktif Wijaya Kusuma';
+  for (const p of [
+    `kolom "nama" menolak nilai untuk baris milik "${nilai}"`,
+    `kolom "Nama Kolom" menolak nilai untuk baris milik "${nilai}"`,
+    `bad " value: "${nilai}"`,
+    `terpotong "${nilai}" "`,
+    `invalid: "{\\"x\\":\\"${nilai}\\"}"`,
+  ]) assert.doesNotMatch(pesan(p), /Budi|Kusuma/, p);
+  // Nama tabel dan constraint tidak membuat penjelasannya ikut hilang.
+  assert.match(pesan('new row for relation "event_inbox" violates check constraint "uji_tolak"'),
+    /violates check constraint/);
+  // Galat workflow yang disimpan ke failed_events disaring dengan cara yang sama.
+  const [galat] = jalankan('00-error-handler', 'Dari galat', {
+    masuk: [{ workflow: { name: '00-dispatcher' }, execution: { id: '1', lastNodeExecuted: 'Ambil',
+      error: { message: `kolom "nama" menolak "${nilai}"` } } }],
+  });
+  assert.doesNotMatch(galat.pesan, /Budi/);
+});
+
 test('produksi tanpa label, dan sidik alert tidak bergantung pada ref atau percobaan', () => {
   const susun = (ref, rincian, env) => jalankan('00-error-handler', 'Susun alert', {
     env: { INTEG_ENV: env },
