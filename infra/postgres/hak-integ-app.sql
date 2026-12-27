@@ -9,6 +9,7 @@ with harapan (objek, hak) as (values
   ('alert_log', 'SIU'),
   ('api_clients', 'SIU'),
   ('api_nonces', 'SIUD'),
+  ('backup_log', 'S'),
   ('config', 'SIU'),
   ('contact_links', 'SIU'),
   ('contacts', 'SIU'),

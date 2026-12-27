@@ -27,6 +27,8 @@ backups/
 *.sql.gz
 
 # Kunci dan kredensial server
+rclone.conf
+kunci-backup*
 *.pem
 *.key
 key.txt
