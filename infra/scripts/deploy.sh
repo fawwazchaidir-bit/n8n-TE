@@ -755,6 +755,14 @@ jail_beralert() {
 # perintah_periksa [instance]
 # Argumennya membatasi bagian 8 (pemeriksaan yang bergantung pada versi yang dipasang) ke
 # instance yang baru dinaikkan. Tanpa argumen, keduanya diperiksa.
+# Drift itu sendiri bukan kegagalan periksa (misalnya main belum diimpor); yang gagal hanya
+# kalau tidak bisa diperiksa (kode 2).
+drift_bisa_diperiksa() {
+  local kode=0
+  bash "$INFRA/scripts/cek-drift.sh" --cetak >/dev/null 2>&1 || kode=$?
+  ((kode <= 1))
+}
+
 perintah_periksa() {
   local instance layanan port domain versi url mulai
   local -a kurang dinilai=("${INSTANCES[@]}")
@@ -974,6 +982,16 @@ perintah_periksa() {
     cek "konfigurasi backup sah dan Drive bisa dijangkau" diam bash "$INFRA/scripts/backup.sh" periksa
   else
     printf 'CATATAN backup belum dipasang (runbook 03)\n'
+  fi
+
+  judul "12. Paket F0-9: drift workflow"
+  if hasilnya 0 sql_sebagai prod n8n db_n8n_password n8n "select count(*) from workflow_entity"; then
+    printf 'CATATAN produksi belum punya workflow (runbook 04)\n'
+  else
+    cek "jadwal cron cek-drift.sh terpasang" cmp -s "$INFRA/cron/integrasi-drift" /etc/cron.d/integrasi-drift
+    cek "tautan cek-drift menunjuk ke repo ini" \
+      hasilnya "$INFRA/scripts/cek-drift.sh" readlink -f /usr/local/sbin/integrasi-drift
+    cek "cek-drift.sh bisa memeriksa tanpa galat (--cetak)" drift_bisa_diperiksa
   fi
 
   if ((jumlah_gagal > 0)); then
