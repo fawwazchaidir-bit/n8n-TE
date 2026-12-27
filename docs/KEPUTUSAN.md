@@ -277,6 +277,32 @@ Lokasi VPS, URL heartbeat, dan data lintas negara, 27 Des 2026. Disalin dari ins
   "sebelum kredensial asli pertama dimasukkan ke n8n" di D-32 **tidak berlaku lagi**.
   Bagian lain D-32 tetap: gate Fase 0 mensyaratkan owner ber-2FA.
 
+## Gate keluar Fase 0
+
+**Disetujui pemilik pada 28 Des 2026.** Versi yang berjalan di produksi saat gate disetujui:
+tag `f0-v1` (`dda3bdc`). Laporan audit F0-1 sampai F0-9 semuanya menyimpulkan layak merge.
+
+| Syarat | Status | Bukti |
+| --- | --- | --- |
+| Asumsi A-01 sampai A-08 dikonfirmasi | Terpenuhi | Tabel di atas |
+| Dua instance n8n dengan HTTPS sah, versi dikunci, owner ber-2FA | Terpenuhi | `periksa` di PR #18. 2FA aktif di kedua akun menurut pernyataan pemilik (D-32) |
+| Editor tertutup dari luar, `/webhook/*` dan `/healthz` terbuka | Terpenuhi | `periksa` di PR #18 |
+| Postgres tertutup dari luar, `integ_app` tidak bisa mengubah skema | Terpenuhi | `periksa` di PR #18 |
+| Delapan skenario uji router lulus di staging | Terpenuhi | PR #18 |
+| Vektor uji tanda tangan lulus di CI | Terpenuhi | CI PR #18 |
+| Alert Telegram dari n8n dan `monitor.sh` | Terpenuhi | PR #12 dan PR #14 |
+| Restore backup produksi ke lingkungan terisolasi, tanpa workflow aktif | Terpenuhi | PR #15. Saat itu produksi belum berisi workflow; penonaktifannya dibuktikan auditor di server tiruan (`docs/audit/AUDIT-F0-8.md`) |
+| Satu siklus promosi workflow sampai produksi, pemeriksa drift bekerja | Terpenuhi | PR #18 |
+| Runbook 01 sampai 05 ada dan sudah dipakai | Terpenuhi | PR #4, #6, #14, #15, dan #18 |
+
+Catatan saat gate disetujui:
+
+- Pemilik menyatakan jadwal pagi 28 Des 2026 normal. Saat catatan ini ditulis (06.37 WIB),
+  ringkasan harian 07.00 belum waktunya terkirim, jadi baris backup di ringkasan itu belum
+  dikonfirmasi. Ini bukan syarat gate.
+- Persetujuan ini menutup Fase 0 saja. Router produksi tetap bermode `off`, dan daftar syarat
+  fase B di atas tetap berlaku sebelum data asli diproses.
+
 ## Versi
 
 Dikunci di F0-3 (24 Des 2026). Tag dan digest yang sama dipakai di `infra/`.
