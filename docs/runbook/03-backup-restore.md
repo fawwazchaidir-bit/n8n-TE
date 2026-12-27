@@ -34,10 +34,17 @@ winget install --id FiloSottile.age -e
 Tutup Command Prompt, buka lagi, lalu buat pasangan kunci di folder pengguna kamu:
 
 ```bat
-cd /d "%USERPROFILE%" && age-keygen -o kunci-backup.txt
+cd /d "%USERPROFILE%" && age-keygen -pq=false -o kunci-backup.txt
 ```
 
-Layar menampilkan `Public key: age1...`. Itu yang nanti ditempel di server.
+Tulis `-pq=false` persis begitu. `age` 1.4.0 ke atas tanpa pilihan itu membuat kunci
+pascakuantum (diawali `age1pq1`, sangat panjang) yang **ditolak** `backup.sh`, dan `age` di
+server belum bisa memakainya. Kalau muncul `flag provided but not defined: -pq`, `age` di
+komputer masih lama: jalankan `winget upgrade --id FiloSottile.age -e`, lalu ulangi.
+
+Layar menampilkan `Public key: age1...`, total 62 karakter dalam satu baris pendek. Itu yang
+nanti ditempel di server. Kalau berkas `kunci-backup.txt` yang lama sudah pernah dipakai
+untuk backup, jangan dihapus atau ditimpa.
 
 `kunci-backup.txt` adalah kunci **privat**:
 
@@ -47,26 +54,41 @@ Layar menampilkan `Public key: age1...`. Itu yang nanti ditempel di server.
 - Sesudah uji pemulihan pertama (bagian 6), hapus berkasnya dari komputer:
   `del "%USERPROFILE%\kunci-backup.txt"`.
 
-## 2. Google Drive (sekali)
+## 2. Google Drive dan service account (sekali)
+
+Server mengunggah sebagai **service account** Google, satu-satunya identitas server untuk
+`rclone` (D-64). Tidak perlu lisensi Workspace tambahan.
 
 1. Buat **Shared drive** "Backup Integrasi", di dalamnya folder `integrasi`.
-2. Buat **satu akun Google khusus** untuk server (misalnya `backup-server@domain-kantor`).
-   Beri akun itu peran **Contributor** di Shared drive tersebut, dan jangan beri akses ke
-   berkas lain. Contributor bisa menambah, tidak bisa menghapus (D-17).
-3. Akun lain yang mengelola retensi (akun kamu) berperan **Content manager**.
-4. Di [console.cloud.google.com](https://console.cloud.google.com): buat project, aktifkan
-   **Google Drive API**, isi layar persetujuan OAuth bertipe **Internal**, lalu buat
-   **OAuth client ID** jenis **Desktop app**. Catat Client ID dan Client secret di password
-   manager. Project Google Cloud ini harus dibuat dengan akun Google Workspace kantor, bukan
-   Gmail pribadi.
+2. Akun yang mengelola retensi (akun kamu) berperan **Content manager** (D-17).
+3. Di [console.cloud.google.com](https://console.cloud.google.com), masuk dengan akun
+   Workspace kantor, buat **project khusus** untuk backup, lalu aktifkan **hanya**
+   **Google Drive API**.
+4. Longgarkan kebijakan pembuatan kunci, **di project itu saja** dan hanya sementara.
+   Organisasi Google Cloud yang baru melarangnya lewat
+   `iam.disableServiceAccountKeyCreation`. Buka **IAM & Admin → Organization Policies**,
+   pastikan yang terpilih project backup (bukan organisasi), cari **Disable service account
+   key creation**, **Manage policy → Override parent's policy**, matikan enforcement, lalu
+   **Set policy**. Butuh peran Organization Policy Administrator. Kalau pembuatan kunci masih
+   ditolak, lakukan hal yang sama untuk `iam.managed.disableServiceAccountKeyCreation`.
+5. **IAM & Admin → Service Accounts → Create service account**, misalnya `backup-server`.
+   **Jangan beri peran IAM apa pun** (lewati langkah peran) dan jangan nyalakan domain-wide
+   delegation.
+6. Buka akun itu, tab **Keys → Add key → Create new key → JSON**. Berkas kuncinya terunduh
+   ke komputer. Isinya rahasia: jangan ditempel ke chat, PR, atau issue.
+7. **Kembalikan kebijakan** di langkah 4: **Manage policy → Inherit parent's policy**, lalu
+   **Set policy**. Jangan ditunda.
+8. Di Shared drive "Backup Integrasi", tambahkan alamat service account
+   (`...@...iam.gserviceaccount.com`) sebagai **Contributor**, dan jangan beri akses ke drive
+   atau folder lain. Contributor bisa menambah, tidak bisa menghapus (D-17). Kalau alamatnya
+   ditolak, periksa setelan berbagi ke luar organisasi di Admin console dan pembatasan Shared
+   drive itu.
+9. Simpan **salinan berkas JSON** di password manager kantor (D-64).
+10. Catat **ID Shared drive**: bagian akhir alamat di browser saat membuka Shared drive itu.
 
-**Kalau paket Workspace tidak punya Shared drive** (jalur cadangan D-17):
-
-- Buat folder biasa `integrasi` di Drive kamu, bagikan ke akun khusus server sebagai
-  **Editor**. Catat ID foldernya (bagian akhir alamatnya di browser).
-- Akun server lalu bisa menghapus backup. Jalur ini hanya boleh dipakai bila backup mingguan
-  Hostinger aktif dan sudah terbukti bisa dipakai (D-62).
-- Perbedaan langkahnya ditandai **[Tanpa Shared drive]** di bawah.
+Jalur cadangan "tanpa Shared drive" (D-62) **tidak bisa memakai service account**, karena
+service account tidak punya kuota penyimpanan Drive. Jangan dipakai tanpa keputusan
+perencana yang baru.
 
 ## 3. Server: rclone dan jadwal
 
@@ -81,26 +103,42 @@ sudo apt-get update && sudo apt-get install -y age rclone
 sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik
 ```
 
-Buat remote `rclone` bernama `backup`:
+Kirim berkas JSON dari komputer kamu (Command Prompt; ganti `<BERKAS>` dengan nama berkas
+yang terunduh). Isinya lewat SSH, tidak pernah ditempel:
 
-```bash
-sudo rclone --config /etc/integrasi/rclone.conf config
+```bat
+ssh -i "%USERPROFILE%\.ssh\integrasi_ops" ops@<IP-SERVER> "umask 077; cat > kunci-drive.json" < "%USERPROFILE%\Downloads\<BERKAS>.json"
 ```
 
-Jawab: `n` (remote baru), nama `backup`, jenis `drive`, tempel Client ID dan Client secret,
-scope `1` (akses penuh Drive; yang membatasi adalah peran Contributor), lewati opsi lain,
-**Use auto config? `n`**.
-
-rclone menampilkan perintah `rclone authorize "drive" "..."`. Jalankan perintah itu di
-komputer kamu (pasang dulu: `winget install --id Rclone.Rclone -e`). Browser terbuka:
-masuk sebagai **akun khusus server**, bukan akun kamu. Salin hasilnya, tempel di server.
-Lalu jawab `y` untuk **Shared Drive** dan pilih "Backup Integrasi". Tutup dengan `q`.
-
-**[Tanpa Shared drive]** Jawab `n` untuk Shared Drive, lalu arahkan remote ke folder yang
-dibagikan (tanpa baris ini, backup masuk ke Drive milik akun server, bukan folder kamu):
+Di server, pasang sebagai milik root dengan mode 600, lalu hapus salinan di folder `ops`:
 
 ```bash
-sudo sed -i '/^root_folder_id/d; /^\[backup\]/a root_folder_id = <ID-FOLDER>' /etc/integrasi/rclone.conf
+sudo install -d -m 700 /etc/integrasi && sudo install -m 600 -o root -g root /home/ops/kunci-drive.json /etc/integrasi/rclone-sa.json && rm -f /home/ops/kunci-drive.json
+```
+
+Buat remote `rclone` bernama `backup` (perintah ini menimpa remote `backup` yang sudah ada):
+
+```bash
+read -rp 'ID Shared drive: ' DRIVE && sudo rclone --config /etc/integrasi/rclone.conf config create backup drive scope=drive service_account_file=/etc/integrasi/rclone-sa.json team_drive="$DRIVE"; unset DRIVE
+```
+
+`rclone.conf` kemudian hanya berisi `type`, `scope`, `service_account_file`, dan
+`team_drive`: tidak ada token. Perintah itu **tidak** menguji kuncinya, jadi uji sekarang.
+Harus muncul `integrasi/`, dan berkas kuncinya `root 600`:
+
+```bash
+sudo rclone --config /etc/integrasi/rclone.conf lsf backup:
+```
+
+```bash
+sudo stat -c '%U %a %n' "$(sudo sed -n 's/^service_account_file *= *//p' /etc/integrasi/rclone.conf)"
+```
+
+Sesudah berhasil, hapus berkas JSON dari komputer kamu (salinannya sudah ada di password
+manager):
+
+```bat
+del "%USERPROFILE%\Downloads\<BERKAS>.json"
 ```
 
 Di pemantau uptime eksternal (runbook 05 langkah 1.6), buat **heartbeat** dengan batas
@@ -110,8 +148,7 @@ Di pemantau uptime eksternal (runbook 05 langkah 1.6), buat **heartbeat** dengan
 sudo bash /opt/n8n-TE/infra/scripts/backup.sh pasang
 ```
 
-Isian: kunci publik `age1...`, tujuan (tekan Enter untuk `backup:integrasi`;
-**[Tanpa Shared drive]** ketik `backup:`), URL heartbeat.
+Isian: kunci publik `age1...`, tujuan (tekan Enter untuk `backup:integrasi`), URL heartbeat.
 Harus berakhir `Jadwal backup terpasang`. Jalankan backup pertama sekarang:
 
 ```bash
@@ -122,18 +159,58 @@ Harus berakhir `Semua backup selesai dan heartbeat terkirim`. Periksa di Drive: 
 `integrasi/production/<tahun>/<bulan>/` dan `integrasi/staging/...`, masing-masing empat
 berkas.
 
-Uji sekali bahwa akun server memang tidak bisa menghapus (harus gagal; **[Tanpa Shared
-drive]** lewati uji ini):
+Uji sekali bahwa akun server memang tidak bisa menghapus (harus gagal):
 
 ```bash
 sudo rclone --config /etc/integrasi/rclone.conf deletefile "backup:integrasi/staging/$(date +%Y/%m)/$(sudo ls /var/backups/integrasi/staging | grep manifest | tail -n 1)"
 ```
 
+### Mengganti kunci service account
+
+Setahun sekali, atau **segera** saat ada staf teknis yang keluar (D-64). Saat staf keluar,
+cabut juga aksesnya ke project Google Cloud, Shared drive, dan password manager.
+
+1. Di console: longgarkan kebijakan (bagian 2 langkah 4), buat kunci JSON **baru** di service
+   account yang sama, lalu kembalikan kebijakannya (langkah 7).
+2. Lihat letak berkas kunci di server:
+
+```bash
+sudo sed -n 's/^service_account_file *= *//p' /etc/integrasi/rclone.conf
+```
+
+3. Kirim berkas baru seperti di atas, lalu timpa berkas lama di letak itu (contoh di bawah
+   memakai `/etc/integrasi/rclone-sa.json`). `rclone.conf` tidak diubah:
+
+```bash
+sudo install -m 600 -o root -g root /home/ops/kunci-drive.json /etc/integrasi/rclone-sa.json && rm -f /home/ops/kunci-drive.json
+```
+
+4. Buktikan kunci baru jalan. Harus berakhir `Semua backup selesai dan heartbeat terkirim`:
+
+```bash
+sudo bash /opt/n8n-TE/infra/scripts/backup.sh
+```
+
+5. Baru sesudah itu: di console, tab **Keys**, hapus kunci **lama**. ID kunci yang sedang
+   dipakai server bisa dilihat dengan perintah di bawah (ID ini bukan rahasia):
+
+```bash
+sudo grep -o '"private_key_id": *"[0-9a-f]*"' /etc/integrasi/rclone-sa.json
+```
+
+6. Ganti salinan di password manager, hapus berkas JSON dari komputer, dan catat tanggal
+   penggantian berikutnya.
+
+**Kalau server diduga dibobol:** di console, **Disable** service account itu (token yang
+sudah terbit ikut ditolak), keluarkan dari Shared drive, lalu hapus semua kuncinya. Periksa
+isi Shared drive (waktu ubah dan versi berkas): Contributor tidak bisa menghapus, tetapi bisa
+menimpa, dan Drive menyimpan versi lama hanya sementara. Untuk server baru, buat service
+account baru.
+
 ## 4. Retensi di Drive (sekali)
 
 1. Buka [script.google.com](https://script.google.com) dengan akun kamu (Content manager),
-   **New project**. **[Tanpa Shared drive]** Masuk sebagai **akun khusus server**: berkas
-   backup milik akun itu, jadi hanya akun itu yang bisa membuangnya.
+   **New project**.
 2. Tempel seluruh isi `infra/apps-script/retensi-backup.gs`.
 3. Ganti `ISI_ID_FOLDER_INTEGRASI` dengan ID folder `integrasi` (bagian akhir alamatnya di
    browser).
@@ -175,6 +252,9 @@ Pastikan berkasnya utuh dan kuncinya benar (tidak menulis apa pun):
 ```bat
 age -d -i "%USERPROFILE%\kunci-backup.txt" production_<cap>_n8n.dump.age > NUL && age -d -i "%USERPROFILE%\kunci-backup.txt" production_<cap>_integration.dump.age > NUL && echo UTUH
 ```
+
+`age` 1.4.0 ke atas menulis `warning: the encrypted file could be decrypted by a future
+quantum computer`. Itu wajar untuk jenis kunci yang dipakai di sini dan tidak mengubah hasil.
 
 Kalau muncul `UTUH`, kirim ke server. Dekripsi terjadi di komputer kamu, isinya mengalir
 lewat SSH:
@@ -271,7 +351,8 @@ Harus berakhir `HASIL: semua pemeriksaan lolos`. Kalau berhenti dengan galat di
 `pg_restore`, n8n sengaja dibiarkan mati: **jangan nyalakan**, kirim ulang dump lalu
 ulangi.
 
-6. Pasang lagi backup (bagian 3).
+6. Pasang lagi backup (bagian 3). Kunci service account di server lama jangan dipakai lagi:
+   buat yang baru (bagian 3, "Mengganti kunci"), lalu hapus yang lama di console.
 
 Workflow produksi **langsung aktif** sesudah dinyalakan, termasuk jadwal dan antrean yang
 ikut dalam backup. Itu yang diinginkan saat memulihkan produksi, tetapi periksa menu
@@ -287,7 +368,7 @@ membuat `config` sendiri. Jangan menulis atau menyalin `config` secara manual.
 | Pesan | Langkah pertama |
 | --- | --- |
 | `tidak bisa dimulai` | `sudo bash /opt/n8n-TE/infra/scripts/backup.sh periksa` |
-| `gagal di langkah: unggah...` | Sama. Kalau pesannya `invalid_grant`, sambungkan ulang (di bawah tabel) |
+| `gagal di langkah: unggah...` | Sama. Kalau pesannya `invalid_grant`, `401`, atau `403`, periksa service account (di bawah tabel) |
 | `gagal di langkah: unggah susulan...` | Backup malam ini aman; ada set lama yang belum masuk Drive. Lihat log (baris terakhir tabel) |
 | `...; backup lama juga belum terunggah` | Bereskan langkah yang disebut lebih dulu, lalu jalankan `backup.sh` lagi |
 | `gagal di langkah: dump...` | Periksa disk (`df -h /`) dan container (runbook 05) |
@@ -296,13 +377,14 @@ membuat `config` sendiri. Jangan menulis atau menyalin `config` secara manual.
 | `heartbeat gagal` | Backup aman. Periksa URL dan layanan pemantau |
 | Pemantau eksternal: heartbeat hilang 26 jam | `sudo journalctl -t integrasi-backup -n 50 --no-pager` |
 
-Menyambungkan ulang Drive: jawab `y` (refresh), lalu `n` (auto config), jalankan perintah
-`rclone authorize` di komputer kamu dengan akun khusus server, tempel hasilnya. Kalau
-ditanya mengganti Shared Drive, jawab `n`.
+Memeriksa service account (tidak ada "sambungkan ulang": tidak ada token yang disimpan):
 
-```bash
-sudo rclone --config /etc/integrasi/rclone.conf config reconnect backup:
-```
+- di console, service account-nya **Enabled** dan kunci yang dipakai server masih ada;
+- di Shared drive, alamatnya masih anggota dengan peran **Contributor**;
+- jam server benar (`timedatectl`).
+
+Kalau kuncinya sudah dihapus atau berkasnya rusak, pasang kunci baru (bagian 3, "Mengganti
+kunci").
 
 Selama unggah gagal, berkas menumpuk di `/var/backups/integrasi`: set yang belum sampai ke
 Drive sengaja tidak dibuang.

@@ -1,6 +1,6 @@
 # Log Keputusan
 
-Sumber: "Instruksi Developer Fase 0 — Infrastruktur Integrasi n8n" (24 Des 2026), termasuk revisi v1.1 sampai v1.7.
+Sumber: "Instruksi Developer Fase 0 — Infrastruktur Integrasi n8n" (24 Des 2026), termasuk revisi v1.1 sampai v1.10.
 Hanya sesi perencana dan pemilik yang mengubah keputusan.
 
 ## Keputusan dan asumsi
@@ -8,7 +8,7 @@ Hanya sesi perencana dan pemilik yang mengubah keputusan.
 | Kode | Keputusan | Status | Dibutuhkan sebelum |
 | --- | --- | --- | --- |
 | D-01 | n8n Community Edition self-host, bukan n8n Cloud | Dikunci (15 Des 2026) | — |
-| D-02 | VPS di data center Indonesia | Dikunci (15 Des 2026) | — |
+| D-02 | VPS di data center Malaysia (Hostinger). Diubah 27 Des 2026 dari “Indonesia” atas keputusan pemilik (D-65) | Dikunci (15 Des 2026) | — |
 | D-03 | Staging dan produksi berada di **VPS yang sama** sebagai project Docker terpisah (database, volume, rahasia, dan subdomain sendiri). Dievaluasi ulang saat integrasi go-live Februari 2027. Menggantikan rencana dua VPS | Dikunci (24 Des 2026) | — |
 | A-01 | Satu VPS Hostinger baru khusus integrasi: 2 vCPU, 8 GB RAM, 100 GB NVMe. Tidak dipakai bersama aplikasi lain | Dikunci (24 Des 2026) | — |
 | A-02 | VPS kosong: Ubuntu 26.04 LTS polos tanpa template Hostinger (dukungan standar sampai April 2031). Docker dan seluruh stack dipasang dari repo | Dikunci (24 Des 2026) | — |
@@ -240,6 +240,23 @@ instruksi revisi v1.8, termasuk butir (c) D-51 di atas yang kini bertenggat send
 
 Temuan audit F0-7 m-1 (alert saat disk penuh) ditangani sesuai D-20 di paket F0-9, atas
 permintaan pemilik, supaya PR F0-8 tidak melebar.
+
+## Keputusan revisi v1.9 (D-64)
+
+Cara resmi server mengunggah backup, 27 Des 2026. Disalin dari instruksi revisi v1.9.
+
+| Kode | Pertanyaan | Keputusan |
+| --- | --- | --- |
+| D-64 | PR #17: service account sebagai cara resmi server mengunggah backup? | **Disetujui**, sejalan dengan pendapat auditor. Service account Google di project khusus (hanya Google Drive API aktif) menjadi satu-satunya identitas server untuk `rclone`, dengan peran **Contributor** di Shared drive backup, tanpa peran lain. File kunci JSON disimpan di server dengan mode 600 milik root, dan salinannya di password manager kantor. Kunci dirotasi setahun sekali, atau segera saat ada staf teknis yang keluar. Retensi tetap dijalankan dari luar server oleh akun berperan Content manager (D-17). Tidak menambah biaya lisensi Workspace |
+
+## Keputusan revisi v1.10 (D-65 dan D-66)
+
+Lokasi VPS dan URL heartbeat, 27 Des 2026. Disalin dari instruksi revisi v1.10.
+
+| Kode | Hal | Keputusan |
+| --- | --- | --- |
+| D-65 | Temuan auditor: menurut hPanel, VPS berada di data center Malaysia, tidak sesuai D-02 | **Tetap di Malaysia** (opsi A), keputusan pemilik 27 Des 2026. D-02 diubah. Alasan: F0-1 sampai F0-8 sudah terpasang dan lolos audit di server ini, latensi regional rendah, dan pemindahan tidak memberi manfaat bisnis yang sepadan. Tidak ada pemindahan server. F0-9 tetap berjalan |
+| D-66 | URL heartbeat backup sempat terlihat di tangkapan layar | Tidak diganti, keputusan pemilik 27 Des 2026. Risiko yang diterima: orang yang tahu URL itu bisa mengirim heartbeat palsu dan menutupi backup yang gagal. Alert kegagalan dari `backup.sh` sendiri tetap berjalan sebagai pengaman kedua |
 
 ## Keputusan pemilik di luar tabel
 

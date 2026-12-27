@@ -10,7 +10,7 @@ repo, PR, issue, atau chat. Di runbook ini keduanya ditulis `<IP-SERVER>` dan
 
 ## Sebelum mulai
 
-- [ ] VPS Hostinger di data center Indonesia: 2 vCPU, 8 GB RAM, 100 GB NVMe,
+- [ ] VPS Hostinger di data center Malaysia (D-65): 2 vCPU, 8 GB RAM, 100 GB NVMe,
       Ubuntu 26.04 LTS polos tanpa template (A-01, A-02).
 - [ ] Backup mingguan bawaan Hostinger aktif.
 - [ ] DNS record A `n8n` dan `n8n-staging` mengarah ke IP VPS (A-03, dipakai di F0-3).
