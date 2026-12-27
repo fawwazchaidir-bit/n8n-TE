@@ -42,6 +42,17 @@ Batas yang tersisa dan dapat diterima: penyaring tidak mengenali NIK yang dituli
 kode acak 32 karakter tanpa nama isian, dan nama orang. Berkas ekspor tetap dibaca sebelum
 diunggah.
 
+### Bukti staging dari VPS asli
+
+Dijalankan pemilik pada 27 Des 2026 di `589a533`, sebelum merge:
+
+- `naik` dan `periksa`: semua pemeriksaan lolos.
+- Impor staging: 7 dari 17 workflow diimpor, `Selesai: staging sama dengan workflows/`.
+- Uji router lewat alamat publik: `HASIL: semua skenario sesuai`.
+
+Impor produksi, uji alert drift, baris backup di ringkasan harian, dan tag `f0-v1` belum ada.
+Semuanya menyusul sesudah merge.
+
 ## Pengujian auditor
 
 VPS tiruan Ubuntu 26.04 dipasang dari `main` (F0-8) dengan workflow F0-6 di staging, lalu
@@ -145,7 +156,7 @@ webhook terputus.
 | Tidak ada rahasia di diff dan riwayat | Ya |
 | Semua versi dikunci | Ya, tidak ada perubahan image |
 | Skrip idempoten dan gagal dengan jelas | Ya |
-| Bukti membuktikan klaim | Ya untuk server tiruan. Bukti server asli belum ada |
+| Bukti membuktikan klaim | Ya untuk server tiruan dan staging asli. Bukti produksi asli belum ada |
 | Cara mematikan dan membatalkan ada di runbook | Ya |
 | Alert tanpa data pribadi | Ya |
 
