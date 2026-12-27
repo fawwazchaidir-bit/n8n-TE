@@ -24,7 +24,7 @@ Kesimpulan hanya berlaku untuk commit di atas.
 - Tanggal: 27 Des 2026 (WIB)
 - Acuan tambahan: instruksi revisi v1.8, D-54 sampai D-63
 
-**Layak merge.** 0 Blocker, 0 Mayor, 0 Minor tersisa. Commit ini menggantikan `f931d7c` dan
+**Layak merge.** 0 Blocker, 0 Mayor. Ketiga Minor dari audit pertama selesai. Commit ini menggantikan `f931d7c` dan
 layak dijalankan di VPS lewat runbook 03. Merge tetap menunggu bukti di runbook 03 bagian 9.
 
 | Temuan | Hasil |
@@ -48,6 +48,29 @@ dengan n8n, Postgres, `age`, dan `rclone` sungguhan:
 | Sidik jari arsip di manifest | Cocok |
 | `restore.sh uji` dari backup baru | Lolos |
 | Isi volume produksi diganti dengan isi arsip | n8n membuat `config` sendiri dari kunci server. `periksa` lolos |
+
+### Bukti dari VPS asli
+
+Ditempel di PR pada 27 Des 2026, lalu PR di-merge (`1d0603b`):
+
+- Backup kedua instance terunggah ke Shared drive, empat berkas per instance.
+- Akun server ditolak saat mencoba menghapus berkas backup (403, D-17).
+- Pemulihan backup produksi lolos dan kredensialnya terbuka.
+- `periksa` 133 OK, 0 GAGAL.
+- Heartbeat aktif dengan batas 26 jam (D-18), dan retensi Drive terpasang.
+
+Yang belum terbukti: backup terjadwal pukul 02.00 dan retensi yang benar-benar menghapus berkas
+di Drive, karena belum ada backup yang berumur lebih dari 30 hari.
+
+### Susulan runbook 03 (Minor, tidak menahan)
+
+Keduanya baru terlihat saat pemasangan dan perlu dikerjakan di F0-9:
+
+- **m-4.** `age` 1.4.0 di Windows membuat kunci pascakuantum (`age1pq...`) secara bawaan, dan
+  `backup.sh pasang` menolaknya. Runbook perlu memakai `age-keygen -pq=false`.
+- **m-5.** Pemilik memakai service account Google sebagai Contributor, bukan akun Workspace
+  dengan OAuth, supaya tidak menambah lisensi. Runbook perlu memuat jalur ini beserta cara
+  mengganti kuncinya.
 
 86 uji otomatis lolos, gitleaks bersih, dan enam pemeriksaan CI hijau. Bagian di bawah ini
 adalah audit pertama (`f931d7c`) dan dibiarkan sebagai catatan.
