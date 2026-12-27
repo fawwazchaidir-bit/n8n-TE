@@ -486,3 +486,23 @@ test('disk penuh: blokir fail2ban tetap dikirim lewat antrean di memori', (t) =>
   assert.match(u.jalan('alert-blokir.sh', 'kirim').semua, /203\.0\.113\.x/);
   assert.deepEqual(u.jalan('alert-blokir.sh', 'kirim').pesan, []);
 });
+
+test('disk penuh: antrean blokir yang sudah ada di disk ikut terkirim, sekali', (t) => {
+  const u = lingkungan(t);
+  // Tertahan di disk karena Telegram sempat gagal, lalu disk penuh.
+  u.jalan('alert-blokir.sh', 'kirim'); // membuat folder dan berkas kunci
+  u.tulis('state/blokir.antre.lock');
+  u.tulis('state/blokir.kirim.lock');
+  u.tulis('state/blokir.dikirim', '1800000000 sshd 203.0.113.x\n');
+  u.tulis('state/blokir.antre', '1800000060 integrasi-web 198.51.100.x\n');
+  mkdirSync(join(u.d, 'state/.uji-blokir'));
+  const h = u.jalan('alert-blokir.sh', 'kirim');
+  assert.equal(h.kode, 0, h.galat);
+  assert.equal(h.pesan.length, 1, h.galat);
+  assert.match(h.pesan[0], /memblokir 2 alamat IP/);
+  assert.match(h.pesan[0], /203\.0\.113\.x/);
+  assert.match(h.pesan[0], /198\.51\.100\.x/);
+  assert.ok(!existsSync(join(u.d, 'state/blokir.dikirim')));
+  assert.ok(!existsSync(join(u.d, 'state/blokir.antre')));
+  assert.deepEqual(u.jalan('alert-blokir.sh', 'kirim').pesan, []);
+});

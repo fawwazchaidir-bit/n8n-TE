@@ -33,8 +33,12 @@ wajib_root
 kepala=$(git -C "$REPO" rev-parse HEAD) || gagal "Commit di server tidak terbaca."
 if [[ $instance == prod ]]; then
   ambil_main || gagal "main tidak bisa diambil dari GitHub. Tidak ada yang diubah."
-  git -C "$REPO" merge-base --is-ancestor "$kepala" FETCH_HEAD ||
-    gagal "Commit $(commit_pendek HEAD) belum ada di main. Produksi hanya diimpor dari yang sudah di-merge."
+  # Hanya commit di garis utama main. Commit di dalam cabang PR (mungkin sudah dikoreksi audit)
+  # ikut menjadi leluhur main sesudah merge, tetapi tidak boleh masuk produksi.
+  utama=$(git -C "$REPO" rev-list --first-parent FETCH_HEAD) ||
+    gagal "Riwayat main tidak bisa dibaca. Tidak ada yang diubah."
+  grep -qxF "$kepala" <<<"$utama" ||
+    gagal "Commit $(commit_pendek HEAD) belum ada di main sebagai hasil merge. Pakai commit merge-nya, bukan commit di cabang PR."
   git -C "$REPO" diff --quiet "$kepala" FETCH_HEAD -- workflows ||
     printf 'CATATAN main punya workflows/ yang lebih baru (%s); yang diimpor %s.\n' \
       "$(commit_pendek FETCH_HEAD)" "$(commit_pendek HEAD)"
@@ -74,7 +78,7 @@ berkas=()
 diimpor=()
 diarsipkan=()
 jumlah=0
-while IFS=$'\t' read -r id f perlu _ _ arsip; do
+while IFS=$'\t' read -r id f perlu _ _ _ arsip _; do
   jumlah=$((jumlah + 1))
   if [[ $arsip == ya ]]; then diarsipkan+=("$id"); fi
   if [[ $perlu == ya ]]; then
@@ -86,11 +90,6 @@ done <<<"$rencana"
 ((${#diarsipkan[@]} == 0)) ||
   gagal "Diarsipkan di editor $instance: ${diarsipkan[*]}. Unarchive dulu (runbook 04). Tidak ada yang diubah."
 
-# Antrean publish n8n: hanya baris sesudah titik ini yang dinilai.
-antrean_awal=$(sql n8n "select coalesce(max(id), 0) from workflow_publication_outbox") ||
-  gagal "Antrean publish n8n tidak terbaca."
-[[ $antrean_awal =~ ^[0-9]+$ ]] || gagal "Antrean publish n8n tidak terbaca."
-
 # --- Impor --------------------------------------------------------------------------
 
 salin() {
@@ -99,47 +98,59 @@ salin() {
   tar -C "$FOLDER" -cf - -- "${berkas[@]}" | dc exec -T n8n tar -xf - -C /tmp/wf
 }
 
-# terbitkan <publish|unpublish> <id>
+# terbitkan <publish|unpublish> <id> [versi]
 terbitkan() {
-  local keluaran
-  if ! keluaran=$(dc exec -T n8n n8n "$1:workflow" --id="$2" </dev/null 2>&1); then
+  local keluaran argumen=(n8n "$1:workflow" --id="$2")
+  [[ -z ${3:-} ]] || argumen+=(--versionId="$3")
+  if ! keluaran=$(dc exec -T n8n "${argumen[@]}" </dev/null 2>&1); then
     printf '%s\n' "$keluaran" >&2
     return 1
   fi
   info "$2: $([[ $1 == publish ]] && echo aktif || echo mati)"
 }
 
-# Impor yang gagal sesudah n8n mematikan workflow meninggalkannya mati dengan isi lama.
+# Impor yang gagal sesudah n8n mematikan workflow meninggalkannya mati. Yang dinyalakan lagi
+# adalah versi yang tadi berjalan, bukan draf di editor (yang mungkin belum pernah diaudit).
 aktifkan_lagi() {
-  local id perlu sekarang
-  while IFS=$'\t' read -r id _ perlu _ sekarang _; do
-    if [[ $perlu == ya && $sekarang == ya ]]; then
-      terbitkan publish "$id" || printf 'PERHATIAN %s masih mati.\n' "$id" >&2
+  local id perlu sekarang versi
+  while IFS=$'\t' read -r id _ perlu _ sekarang _ _ versi; do
+    if [[ $perlu == ya && $sekarang == ya && $versi != - ]]; then
+      terbitkan publish "$id" "$versi" || printf 'PERHATIAN %s masih mati.\n' "$id" >&2
     fi
   done <<<"$rencana"
 }
 
+# Mulai di sini workflow bisa mati sebentar. SSH putus atau Ctrl+C tidak boleh memotongnya:
+# sinyalnya diabaikan, dan docker dijalankan di sesi sendiri supaya tidak ikut menerimanya.
+trap '' HUP INT TERM PIPE
+AWALAN=(setsid --wait)
+
 if ((${#berkas[@]})); then
   salin || gagal "Berkas tidak bisa disalin ke container. Tidak ada workflow yang diubah."
   info "Mengimpor ${#berkas[@]} dari $jumlah workflow ke $instance: ${diimpor[*]}"
-  if ! dc exec -T n8n n8n import:workflow --separate --input=/tmp/wf </dev/null; then
-    info "Impor gagal; mengaktifkan lagi workflow yang tadinya aktif"
+  info "Jangan tutup terminal sampai muncul Selesai atau GAGAL"
+  if ! keluaran=$(dc exec -T n8n n8n import:workflow --separate --input=/tmp/wf </dev/null 2>&1); then
+    printf '%s\n' "$keluaran" >&2
+    info "Impor gagal; menyalakan lagi versi yang tadi berjalan"
     aktifkan_lagi
     gagal "Impor gagal. Periksa pesan di atas, lalu ulangi perintah ini."
   fi
+  printf '%s\n' "$keluaran"
 else
   info "Isi $jumlah workflow sudah sama dengan repo; tidak ada yang diimpor"
 fi
 
 # Urutan manifest: yang dipanggil lebih dulu daripada pemanggilnya.
 gagal_terbit=()
-while IFS=$'\t' read -r id _ perlu aktif sekarang _; do
-  if [[ $aktif == ya && ($perlu == ya || $sekarang == tidak) ]]; then
+while IFS=$'\t' read -r id _ perlu aktif sekarang sehat _ _; do
+  if [[ $aktif == ya && ($perlu == ya || $sekarang == tidak || $sehat == tidak) ]]; then
     terbitkan publish "$id" || gagal_terbit+=("$id")
-  elif [[ $aktif == tidak && $perlu == tidak && $sekarang == ya ]]; then
+  elif [[ $aktif == tidak && $perlu == tidak && ($sekarang == ya || $sehat == tidak) ]]; then
     terbitkan unpublish "$id" || gagal_terbit+=("$id")
   fi
 done <<<"$rencana"
+trap - INT TERM
+AWALAN=()
 # Yang lain tetap diteruskan supaya sebanyak mungkin kembali menyala.
 ((${#gagal_terbit[@]} == 0)) ||
   gagal "Gagal diaktifkan atau dimatikan: ${gagal_terbit[*]}. Perbaiki sebabnya (pesan di atas), lalu ulangi perintah ini."
@@ -165,20 +176,16 @@ mulai=$SECONDS
 while :; do
   selisih=$(isi_instance | alat banding "$FOLDER" "$lingkungan")
   (($? <= 1)) || gagal "Hasil impor tidak bisa diperiksa. Ulangi perintah ini."
-  # "publish" yang sukses baru masuk antrean; n8n menerapkannya dalam hitungan detik.
-  antre=$(sql n8n "select count(*) from workflow_publication_outbox
-    where id > $antrean_awal and status in ('pending', 'in_progress')") || gagal "Antrean publish n8n tidak terbaca."
-  antre_gagal=$(sql n8n "select string_agg(\"workflowId\" || ' (' || status || ')', ', ')
-    from workflow_publication_outbox
-    where id > $antrean_awal and status in ('failed', 'partial_success')") || gagal "Antrean publish n8n tidak terbaca."
-  [[ -z $antre_gagal ]] ||
-    gagal "n8n gagal menjalankan: $antre_gagal. Lihat log n8n, perbaiki, lalu ulangi perintah ini."
+  # "publish" yang sukses baru masuk antrean; banding menilai apa yang sungguh dijalankan.
   sisa=$(
     grep -v '^ID ' <<<"$selisih" | sed '/^$/d'
-    [[ $antre == 0 ]] || printf 'antrean publish: %s belum selesai\n' "$antre"
     webhook_belum
   )
   [[ -z $sisa ]] && break
+  if grep -q 'gagal dijalankan n8n' <<<"$selisih" && ! grep -q 'sedang diterapkan n8n' <<<"$selisih"; then
+    printf '%s\n' "$sisa" >&2
+    gagal "n8n gagal menjalankan sebagian workflow. Lihat log n8n, perbaiki sebabnya, lalu ulangi perintah ini."
+  fi
   if ((SECONDS - mulai >= BATAS_AKTIF)); then
     printf '%s\n' "$sisa" >&2
     gagal "$instance belum sama dengan repo. Ulangi perintah ini; kalau tetap, lihat runbook 04."

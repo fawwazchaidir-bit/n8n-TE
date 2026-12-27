@@ -38,8 +38,11 @@ pilih_instance() {
   esac
 }
 
+# Diisi import-workflows.sh (setsid) selama bagian yang tidak boleh terputus.
+AWALAN=()
+
 dc() {
-  docker compose --env-file "$INFRA/instance/$instance.conf" -f "$INFRA/docker-compose.yml" "$@"
+  "${AWALAN[@]}" docker compose --env-file "$INFRA/instance/$instance.conf" -f "$INFRA/docker-compose.yml" "$@"
 }
 
 # sql <database> <kueri>
@@ -47,14 +50,25 @@ sql() {
   dc exec -T postgres psql -X -U postgres -d "$1" -v ON_ERROR_STOP=1 -Atqc "$2" </dev/null
 }
 
-# Semua workflow di instance: isi di editor (draf) dan versi yang berjalan (terbit).
+# Semua workflow di instance: isi di editor (draf), versi yang di-Publish (terbit), dan apa
+# yang benar-benar dijalankan n8n; ditambah ID dan nama kredensial (tanpa isinya).
 isi_instance() {
-  sql n8n "select coalesce(json_agg(json_build_object(
-      'id', w.id, 'name', w.name, 'nodes', w.nodes, 'connections', w.connections,
-      'settings', w.settings, 'pinData', w.\"pinData\", 'arsip', w.\"isArchived\",
-      'terbit', (select json_build_object('nodes', h.nodes, 'connections', h.connections)
-                 from workflow_history h where h.\"versionId\" = w.\"activeVersionId\")
-    ) order by w.id), '[]') from workflow_entity w"
+  sql n8n "select json_build_object(
+    'workflow', coalesce((select json_agg(json_build_object(
+        'id', w.id, 'name', w.name, 'nodes', w.nodes, 'connections', w.connections,
+        'settings', w.settings, 'pinData', w.\"pinData\", 'arsip', w.\"isArchived\",
+        'versiAktif', w.\"activeVersionId\",
+        'versiJalan', (select p.\"publishedVersionId\" from workflow_published_version p
+                       where p.\"workflowId\" = w.id),
+        'antrean', (select o.status from workflow_publication_outbox o
+                    where o.\"workflowId\" = w.id order by o.id desc limit 1),
+        'pemicuGagal', exists(select 1 from workflow_publication_trigger_status t
+                              where t.\"workflowId\" = w.id and t.status = 'failed'),
+        'terbit', (select json_build_object('nodes', h.nodes, 'connections', h.connections)
+                   from workflow_history h where h.\"versionId\" = w.\"activeVersionId\")
+      ) order by w.id) from workflow_entity w), '[]'),
+    'kredensial', coalesce((select json_agg(json_build_object(
+        'id', c.id, 'type', c.type, 'name', c.name)) from credentials_entity c), '[]'))"
 }
 
 alat() { python3 -I "$ALAT" "$@"; }

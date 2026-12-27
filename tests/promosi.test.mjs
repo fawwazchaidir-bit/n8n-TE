@@ -18,25 +18,40 @@ const baca = (f) => JSON.parse(readFileSync(join(FOLDER, f), 'utf8'));
 const MANIFEST = baca('manifest.json').workflows;
 const TOKEN = '123456789:UJI_bukan_token_asli_000000000000000';
 
-// Isi instance seperti sesudah impor: kredensial sudah punya ID, versi terbit = draf.
+const KRED = 'Cr3dId0000000001';
+
+// Isi instance seperti sesudah impor: kredensial sudah punya ID, versi terbit = draf, dan
+// versi itu yang dijalankan n8n.
 function instance(ubah = () => {}) {
+  const kredensial = new Map();
   const daftar = MANIFEST.map((m) => {
     const f = baca(m.berkas);
     for (const node of f.nodes) {
-      for (const k of Object.values(node.credentials ?? {})) k.id = 'Cr3dId0000000001';
+      for (const [type, k] of Object.entries(node.credentials ?? {})) {
+        k.id = KRED;
+        kredensial.set(`${type}/${k.name}`, { id: KRED, type, name: k.name });
+      }
     }
     return {
       id: f.id, name: f.name, nodes: f.nodes, connections: f.connections, settings: f.settings,
-      arsip: false, terbit: { nodes: structuredClone(f.nodes), connections: structuredClone(f.connections) },
+      arsip: false, versiAktif: 'versi-1', versiJalan: 'versi-1', antrean: 'completed', pemicuGagal: false,
+      terbit: { nodes: structuredClone(f.nodes), connections: structuredClone(f.connections) },
     };
   });
-  ubah(Object.fromEntries(daftar.map((w) => [w.id, w])), daftar);
-  return JSON.stringify(daftar);
+  const daftarKred = [...kredensial.values()];
+  ubah(Object.fromEntries(daftar.map((w) => [w.id, w])), daftar, daftarKred);
+  return JSON.stringify({ workflow: daftar, kredensial: daftarKred });
 }
+const matikan = (w) => Object.assign(w, { terbit: null, versiAktif: null, versiJalan: null });
+const lain = (id, name, tambahan = {}) =>
+  ({ id, name, nodes: [], connections: {}, settings: {}, arsip: false, terbit: null, ...tambahan });
 
 const alat = (argumen, masukan) => spawnSync('python3', ['-I', ALAT, ...argumen], { input: masukan, encoding: 'utf8' });
 
 const geser = (w) => { w.nodes[0].position = [w.nodes[0].position[0] + 20, w.nodes[0].position[1]]; };
+// Diubah di editor lalu di-Publish.
+const publikasi = (w) => { w.terbit = { nodes: structuredClone(w.nodes), connections: structuredClone(w.connections) }; };
+const geserPublish = (w) => { geser(w); publikasi(w); };
 
 test('banding: instance yang baru diimpor sama dengan repo, walau urutan kunci dan node berbeda', () => {
   const acak = instance((peta) => {
@@ -54,11 +69,11 @@ test('banding: draf, versi berjalan, status, arsip, hilang, dan workflow luar re
   const r = alat(['banding', FOLDER, 'production'], instance((peta, daftar) => {
     geser(peta['00-router-test']);
     peta['00-router-web'].terbit.nodes[0].parameters.path = 'in/lain';
-    peta['00-router-lms'].terbit = null;
+    matikan(peta['00-router-lms']);
     peta['lib-router'].arsip = true;
     daftar.splice(daftar.indexOf(peta['00-housekeeping']), 1);
-    daftar.push({ id: 'Xy12Zz34', name: 'Kirim ke Budi 0812', nodes: [], connections: {}, settings: {}, arsip: false, terbit: { nodes: [], connections: {} } });
-    daftar.push({ id: 'Lama0001', name: 'arsip lama', nodes: [], connections: {}, settings: {}, arsip: true, terbit: null });
+    daftar.push(lain('Xy12Zz34', 'Kirim ke Budi 0812', { terbit: { nodes: [], connections: {} } }));
+    daftar.push(lain('Lama0001', 'arsip lama', { arsip: true }));
   }));
   assert.equal(r.status, 1, r.stderr);
   assert.deepEqual(r.stdout.trim().split('\n').sort(), [
@@ -72,8 +87,40 @@ test('banding: draf, versi berjalan, status, arsip, hilang, dan workflow luar re
   assert.doesNotMatch(r.stdout, /Budi/);
 });
 
+test('banding: yang sungguh dijalankan n8n ikut dinilai, bukan hanya yang tercatat', () => {
+  const r = alat(['banding', FOLDER, 'production'], instance((peta) => {
+    peta['00-dispatcher'].antrean = 'partial_success';
+    peta['00-housekeeping'].pemicuGagal = true;
+    peta['00-retry-failed'].antrean = 'pending';
+    peta['00-router-web'].versiJalan = 'versi-0';
+    Object.assign(matikan(peta['00-router-lms']), { versiJalan: 'versi-1' });
+  }));
+  assert.equal(r.status, 1, r.stderr);
+  assert.deepEqual(r.stdout.trim().split('\n').sort(), [
+    '00-dispatcher: gagal dijalankan n8n',
+    '00-housekeeping: gagal dijalankan n8n',
+    '00-retry-failed: sedang diterapkan n8n',
+    '00-router-lms: seharusnya aktif, masih dijalankan n8n',
+    '00-router-web: belum dijalankan n8n',
+  ]);
+});
+
+test('banding: ID kredensial yang sudah dihapus atau nama ganda dilaporkan', () => {
+  const pakai = MANIFEST.filter((m) => JSON.stringify(baca(m.berkas)).includes('"telegramApi"')).map((m) => m.id);
+  assert.ok(pakai.length > 0);
+  for (const ubah of [
+    (kred) => { kred.find((k) => k.type === 'telegramApi').id = 'DibuatUlang00001'; },
+    (kred) => { kred.push({ ...kred.find((k) => k.type === 'telegramApi'), id: 'Kembar0000000001' }); },
+  ]) {
+    const r = alat(['banding', FOLDER, 'production'], instance((peta, daftar, kred) => ubah(kred)));
+    assert.equal(r.status, 1, r.stderr);
+    assert.deepEqual(r.stdout.trim().split('\n').sort(), pakai.map((id) => `${id}: kredensial tidak cocok`).sort());
+    assert.doesNotMatch(r.stdout, /Kembar|DibuatUlang/);
+  }
+});
+
 test('banding: masukan rusak adalah galat, bukan "tidak ada selisih"', () => {
-  for (const masukan of ['', 'null', '[{"id":"x"', '{}']) {
+  for (const masukan of ['', 'null', '[]', '{"workflow":[{"id":"x"', '{}', '{"workflow":[]}']) {
     const r = alat(['banding', FOLDER, 'production'], masukan);
     assert.equal(r.status, 2, masukan);
   }
@@ -90,8 +137,9 @@ test('banding: binaryMode bawaan editor bukan perubahan; binaryMode lain dan pin
 test('rencana: hanya yang berbeda yang perlu diimpor', () => {
   const r = alat(['rencana', FOLDER, 'staging'], instance((peta, daftar) => {
     geser(peta['00-router-test']);
-    peta['00-router-web'].terbit = null;
+    matikan(peta['00-router-web']);
     peta['00-router-lms'].arsip = true;
+    peta['00-router-teone'].antrean = 'failed';
     for (const node of peta['00-daily-summary'].nodes) {
       for (const k of Object.values(node.credentials ?? {})) k.id = null;
     }
@@ -101,13 +149,14 @@ test('rencana: hanya yang berbeda yang perlu diimpor', () => {
   const baris = r.stdout.trim().split('\n').map((b) => b.split('\t'));
   assert.deepEqual(baris.map((b) => b[0]), MANIFEST.map((w) => w.id));
   const peta = Object.fromEntries(baris.map(([id, , ...sisa]) => [id, sisa.join(' ')]));
-  // perlu_impor harus_aktif sekarang_aktif diarsipkan
-  assert.equal(peta['00-router-test'], 'ya ya ya tidak');
-  assert.equal(peta['00-router-web'], 'tidak ya tidak tidak');
-  assert.equal(peta['00-router-lms'], 'tidak ya ya ya');
-  assert.equal(peta['00-daily-summary'], 'ya ya ya tidak');
-  assert.equal(peta['00-housekeeping'], 'ya ya tidak tidak');
-  assert.equal(peta['lib-router'], 'tidak ya ya tidak');
+  // perlu_impor harus_aktif sekarang_aktif sehat diarsipkan versi_aktif
+  assert.equal(peta['00-router-test'], 'ya ya ya ya tidak versi-1');
+  assert.equal(peta['00-router-web'], 'tidak ya tidak ya tidak -');
+  assert.equal(peta['00-router-lms'], 'tidak ya ya ya ya versi-1');
+  assert.equal(peta['00-router-teone'], 'tidak ya ya tidak tidak versi-1');
+  assert.equal(peta['00-daily-summary'], 'ya ya ya ya tidak versi-1');
+  assert.equal(peta['00-housekeeping'], 'ya ya tidak ya tidak -');
+  assert.equal(peta['lib-router'], 'tidak ya ya ya tidak versi-1');
 });
 
 function folderSementara(t, awalan) {
@@ -120,10 +169,10 @@ test('ekspor: hanya yang diubah, tanpa data pemilik, urutan kunci mengikuti repo
   const d = folderSementara(t, 'ekspor-');
   const r = alat(['ekspor', FOLDER, FOLDER, d], instance((peta, daftar) => {
     const w = peta['00-daily-summary'];
-    geser(w);
+    geserPublish(w);
     w.shared = [{ user: 'pemilik fiktif' }];
     w.pinData = { Webhook: [{ json: { nama: 'fiktif' } }] };
-    daftar.push({ id: 'Qw12Er34', name: '01-uji-baru', nodes: [], connections: {}, settings: {}, arsip: false, terbit: null });
+    daftar.push(lain('Qw12Er34', '01-uji-baru'));
     daftar.splice(daftar.indexOf(peta['lib-fms1-sign']), 1);
   }));
   assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -149,18 +198,52 @@ test('ekspor: rahasia dan data pribadi ditahan tanpa menampilkan nilainya', (t) 
     'kunci 64 heksa': 'ab'.repeat(32),
     'alamat IP': ['8', '8', '4', '4'].join('.'),
   };
-  for (const [jenis, nilai] of Object.entries(contoh)) {
+  const bentukLain = [
+    ['rahasia API proyek', `ints_${'Ab1-'.repeat(11)}`],
+    ['rahasia API proyek', `fmss_${'x'.repeat(30)}`],
+    ['password di URL', ['postgres://integ_app', 'Rahasia-Palsu-1234@postgres/integration'].join(':')],
+    ['header Basic', `Basic ${'dXNlcjpwYXNz'.repeat(2)}`],
+    ['kunci privat', `AGE-SECRET-KEY-1${'Q'.repeat(40)}`],
+    ['alamat IP', `server ${['8', '8', '4', '4'].join('.')}.`],
+    ['nomor HP', ['No.0812', '00001111'].join('')],
+    ['nomor HP', ['(0812)', '3456-7890'].join(' ')],
+    ['nomor HP', ['+62 (812)', '3456 7890'].join(' ')],
+    ['chat ID Telegram', ['-4', '123456789'].join('')],
+  ];
+  const semua = [...Object.entries(contoh), ...bentukLain];
+  for (const [jenis, nilai] of semua) {
     const r = alat(['ekspor', FOLDER, FOLDER, d], instance((peta) => {
       peta['00-router-test'].nodes[0].parameters.catatan = `isi: ${nilai} selesai`;
+      publikasi(peta['00-router-test']);
     }));
     assert.equal(r.status, 3, `${jenis}: ${r.stdout}${r.stderr}`);
     assert.match(r.stdout, new RegExp(`${jenis} di node "Webhook"`), jenis);
     assert.ok(!(r.stdout + r.stderr).includes(nilai), `${jenis} tercetak`);
     assert.deepEqual(readdirSync(d), [], jenis);
   }
+  // ID chat yang diketik di isian chatId, juga yang positif (ID orang).
+  for (const parameter of [{ chatId: '123456789' }, { chatId: { __rl: true, value: '123456789' } },
+    { name: 'chat_id', value: 123456789 }]) {
+    const r = alat(['ekspor', FOLDER, FOLDER, d], instance((peta) => {
+      Object.assign(peta['00-router-test'].nodes[0].parameters, { isian: parameter });
+      publikasi(peta['00-router-test']);
+    }));
+    assert.equal(r.status, 3, `${JSON.stringify(parameter)}: ${r.stdout}`);
+    assert.match(r.stdout, /chat ID Telegram di node "Webhook"/);
+    assert.ok(!r.stdout.includes('123456789'));
+  }
+  const bersihSaja = alat(['ekspor', FOLDER, FOLDER, d], instance((peta) => {
+    Object.assign(peta['00-router-test'].nodes[0].parameters, {
+      chatId: '={{ $json.chat_id }}', url: 'http://localhost:5678/x', teks: 'basic configuration, versi 2026-12-27',
+    });
+    publikasi(peta['00-router-test']);
+  }));
+  assert.equal(bersihSaja.status, 0, bersihSaja.stdout);
+  rmSync(join(d, '00-router-test.json'));
   const email = contoh['alamat email'];
   const r = alat(['ekspor', FOLDER, FOLDER, d], instance((peta) => {
     peta['00-router-test'].nodes[0].name = email;
+    publikasi(peta['00-router-test']);
   }));
   assert.equal(r.status, 3);
   assert.ok(!r.stdout.includes(email));
@@ -169,9 +252,33 @@ test('ekspor: rahasia dan data pribadi ditahan tanpa menampilkan nilainya', (t) 
 
 test('ekspor: workflow repo yang diubah sedikit tidak ditahan karena contoh fiktifnya sendiri', (t) => {
   const d = folderSementara(t, 'ekspor-');
-  const r = alat(['ekspor', FOLDER, FOLDER, d], instance((peta) => Object.values(peta).forEach(geser)));
+  const r = alat(['ekspor', FOLDER, FOLDER, d], instance((peta) => Object.values(peta).forEach(geserPublish)));
   assert.equal(r.status, 0, r.stdout);
   assert.equal(readdirSync(d).length, MANIFEST.length);
+});
+
+test('ekspor: draf yang belum di-Publish ditahan, karena belum pernah diuji', (t) => {
+  const d = folderSementara(t, 'ekspor-');
+  const r = alat(['ekspor', FOLDER, FOLDER, d], instance((peta) => {
+    geser(peta['00-router-test']);
+    // Draf sama dengan repo, tetapi yang berjalan lain.
+    peta['lib-router'].terbit.nodes[0].position = [1, 1];
+  }));
+  assert.equal(r.status, 3, r.stdout + r.stderr);
+  assert.match(r.stdout, /^DITAHAN ID 00-router-test: isi editor belum di-Publish/m);
+  assert.match(r.stdout, /^CATATAN lib-router: versi yang di-Publish berbeda/m);
+  assert.deepEqual(readdirSync(d), []);
+});
+
+test('ekspor: dua workflow baru bernama sama, atau bernama "manifest", tetap terekspor', (t) => {
+  const d = folderSementara(t, 'ekspor-');
+  const r = alat(['ekspor', FOLDER, FOLDER, d], instance((peta, daftar) => {
+    for (const [id, nama] of [['Aa1', 'uji-crm'], ['Bb2', 'uji-crm'], ['Cc3', 'UJI-CRM'], ['Dd4', 'manifest']]) {
+      daftar.push(lain(id, nama));
+    }
+  }));
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.deepEqual(readdirSync(d).sort(), ['baru-1.json', 'baru-2.json', 'baru-3.json', 'uji-crm.json']);
 });
 
 // --- Skrip server ------------------------------------------------------------------
@@ -191,19 +298,20 @@ case $1 in
   n8n)
     case $2 in
       import:workflow)
+        if [[ -e $D/sinyal ]]; then
+          kill -HUP "$(cat "$D/pid")"; kill -INT "$(cat "$D/pid")"; kill -TERM "$(cat "$D/pid")"
+          sleep 1
+        fi
         [[ ! -e $D/impor-gagal ]] || exit 1
         [[ ! -e $D/sesudah-impor.json ]] || cp "$D/sesudah-impor.json" "$D/instance.json" ;;
       *publish:workflow)
         [[ \${3#--id=} != "$(cat "$D/gagal-publish" 2>/dev/null)" ]] || { echo 'ditolak (tiruan)'; exit 1; }
-        echo "$2 \${3#--id=}" >>"$D/publish" ;;
+        echo "$2 \${3#--id=}\${4:+ \${4#--versionId=}}" >>"$D/publish" ;;
     esac ;;
   psql)
     case \${@: -1} in
       *"from workflow_entity w"*) cat "$D/instance.json" ;;
-      *"max(id)"*) echo 7 ;;
       *"from webhook_entity"*) cat "$D/webhook-terdaftar" ;;
-      *"'pending', 'in_progress'"*) cat "$D/antre" 2>/dev/null || echo 0 ;;
-      *"'failed', 'partial_success'"*) cat "$D/antre-gagal" 2>/dev/null || true ;;
       *credentials_entity*) if [[ -e $D/tanpa-kredensial ]]; then echo 0; else echo 1; fi ;;
       *) echo 1 ;;
     esac ;;
@@ -263,8 +371,10 @@ function server(t) {
   git('commit', '--quiet', '-m', 'awal');
   git('remote', 'add', 'origin', join(d, 'asal.git'));
   git('push', '--quiet', 'origin', 'main');
+  // PID skrip dicatat supaya tiruan docker bisa mengiriminya sinyal.
   const jalan = (skrip, ...argumen) =>
-    spawnSync('bash', [join(repo, 'infra/scripts', skrip), ...argumen], { env, encoding: 'utf8' });
+    spawnSync('bash', ['-c', 'echo $$ >"$TIRUAN/pid"; exec bash "$0" "$@"', join(repo, 'infra/scripts', skrip),
+      ...argumen], { env, encoding: 'utf8' });
   const isi = (f) => (existsSync(join(d, f)) ? readFileSync(join(d, f), 'utf8') : '');
   const pesan = () => readdirSync(join(d, 'terkirim')).sort().map((f) => isi(`terkirim/${f}`));
   // Commit baru di main (di GitHub), sementara server tetap di commit lama.
@@ -284,7 +394,7 @@ function server(t) {
 const urutan = (s) => s.isi('publish').trim().split('\n').filter(Boolean).map((b) => b.split(' '));
 // Server baru: n8n masih kosong, dan sesudah impor berisi seluruh workflow.
 const kosongkan = (s) => {
-  writeFileSync(join(s.d, 'instance.json'), '[]');
+  writeFileSync(join(s.d, 'instance.json'), JSON.stringify({ workflow: [], kredensial: [] }));
   writeFileSync(join(s.d, 'sesudah-impor.json'), instance());
 };
 const tersalin = (s) => readdirSync(join(s.d, 'wf')).sort();
@@ -307,13 +417,13 @@ test('impor: hanya workflow yang berbeda yang diimpor, sisanya tidak pernah dima
   writeFileSync(join(s.d, 'sesudah-impor.json'), instance());
   writeFileSync(join(s.d, 'instance.json'), instance((peta) => {
     geser(peta['00-router-test']);
-    peta['00-housekeeping'].terbit = null;
+    matikan(peta['00-housekeeping']);
   }));
   let r = s.jalan('import-workflows.sh', 'staging');
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.deepEqual(tersalin(s), ['00-router-test.json']);
   assert.deepEqual(urutan(s), [['publish:workflow', '00-router-test'], ['publish:workflow', '00-housekeeping']]);
-  assert.match(r.stdout, /17 workflow, 1 diimpor/);
+  assert.match(r.stdout, new RegExp(`${MANIFEST.length} workflow, 1 diimpor`));
 
   writeFileSync(join(s.d, 'perintah'), '');
   writeFileSync(join(s.d, 'publish'), '');
@@ -323,7 +433,7 @@ test('impor: hanya workflow yang berbeda yang diimpor, sisanya tidak pernah dima
   assert.match(r.stdout, /tidak ada yang diimpor/);
 });
 
-test('impor yang gagal mengaktifkan lagi workflow yang tadinya aktif', (t) => {
+test('impor yang gagal menyalakan lagi versi yang tadi berjalan, bukan draf editor', (t) => {
   const s = server(t);
   writeFileSync(join(s.d, 'instance.json'), instance((peta) => {
     geser(peta['00-router-test']);
@@ -333,29 +443,56 @@ test('impor yang gagal mengaktifkan lagi workflow yang tadinya aktif', (t) => {
   const r = s.jalan('import-workflows.sh', 'staging');
   assert.equal(r.status, 1);
   assert.match(r.stderr, /Impor gagal/);
-  assert.deepEqual(urutan(s), [['publish:workflow', 'lib-router'], ['publish:workflow', '00-router-test']]);
+  assert.deepEqual(urutan(s), [['publish:workflow', 'lib-router', 'versi-1'], ['publish:workflow', '00-router-test', 'versi-1']]);
   assert.equal(s.isi('catatan/staging.commit'), '');
 });
 
-test('impor ditolak kalau workflow diarsipkan, dan gagal kalau antrean publish n8n gagal atau macet', (t) => {
+test('impor tidak terpotong oleh SSH putus atau Ctrl+C', (t) => {
+  const s = server(t);
+  kosongkan(s);
+  writeFileSync(join(s.d, 'sinyal'), '');
+  const r = s.jalan('import-workflows.sh', 'staging');
+  assert.equal(r.signal, null, r.stderr);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(urutan(s).length, MANIFEST.length);
+});
+
+test('impor ditolak kalau workflow diarsipkan', (t) => {
   const s = server(t);
   writeFileSync(join(s.d, 'instance.json'), instance((peta) => { peta['lib-router'].arsip = true; }));
-  let r = s.jalan('import-workflows.sh', 'staging');
+  const r = s.jalan('import-workflows.sh', 'staging');
   assert.equal(r.status, 1);
   assert.match(r.stderr, /Diarsipkan di editor staging: lib-router/);
   assert.doesNotMatch(s.isi('perintah'), /import:workflow|publish:workflow/);
+});
 
-  writeFileSync(join(s.d, 'instance.json'), instance());
-  writeFileSync(join(s.d, 'antre-gagal'), '00-router-web (failed)');
-  r = s.jalan('import-workflows.sh', 'staging');
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /n8n gagal menjalankan: 00-router-web \(failed\)/);
-  rmSync(join(s.d, 'antre-gagal'));
+test('mengulang impor sesudah n8n gagal menjalankan: di-Publish lagi, dan tidak pernah bilang Selesai', (t) => {
+  const s = server(t);
+  writeFileSync(join(s.d, 'instance.json'), instance((peta) => { peta['00-dispatcher'].antrean = 'partial_success'; }));
+  let r = s.jalan('import-workflows.sh', 'staging');
+  assert.equal(r.status, 1, r.stdout);
+  assert.deepEqual(urutan(s), [['publish:workflow', '00-dispatcher']]);
+  assert.match(r.stderr, /00-dispatcher: gagal dijalankan n8n/);
+  assert.match(r.stderr, /n8n gagal menjalankan sebagian workflow/);
+  assert.doesNotMatch(r.stdout, /Selesai/);
 
-  writeFileSync(join(s.d, 'antre'), '2');
+  writeFileSync(join(s.d, 'instance.json'), instance((peta) => { peta['00-dispatcher'].antrean = 'pending'; }));
   r = s.jalan('import-workflows.sh', 'staging');
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /antrean publish: 2 belum selesai/);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /00-dispatcher: sedang diterapkan n8n/);
+  assert.match(r.stderr, /belum sama dengan repo/);
+});
+
+test('impor: kredensial yang dibuat ulang membuat workflow pemakainya diimpor lagi', (t) => {
+  const s = server(t);
+  writeFileSync(join(s.d, 'sesudah-impor.json'), instance());
+  writeFileSync(join(s.d, 'instance.json'), instance((peta, daftar, kred) => {
+    kred.find((k) => k.type === 'telegramApi').id = 'DibuatUlang00001';
+  }));
+  const r = s.jalan('import-workflows.sh', 'staging');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.deepEqual(tersalin(s), MANIFEST.filter((m) => JSON.stringify(baca(m.berkas)).includes('"telegramApi"'))
+    .map((m) => m.berkas).sort());
 });
 
 test('impor produksi: memasang pemeriksa drift', (t) => {
@@ -383,6 +520,29 @@ test('impor ditolak tanpa mengubah apa pun: perubahan lokal, commit di luar main
   s.git('commit', '--quiet', '-m', 'belum di-merge');
   ditolak('prod', /belum ada di main/);
   assert.equal(s.jalan('import-workflows.sh', 'lain').status, 2);
+});
+
+test('impor produksi menolak commit di dalam cabang PR, walau sudah ikut ter-merge', (t) => {
+  const s = server(t);
+  s.git('checkout', '--quiet', '-b', 'cabang');
+  const tulis = (teks) => {
+    const berkas = join(s.repo, 'workflows/00-router-test.json');
+    const w = JSON.parse(readFileSync(berkas, 'utf8'));
+    w.nodes[0].notes = teks;
+    writeFileSync(berkas, `${JSON.stringify(w, null, 2)}\n`);
+    s.git('commit', '--quiet', '-am', teks);
+    return s.git('rev-parse', 'HEAD');
+  };
+  const antara = tulis('ditolak audit');
+  tulis('koreksi');
+  s.git('checkout', '--quiet', 'main');
+  s.git('merge', '--quiet', '--no-ff', '-m', 'merge', 'cabang');
+  s.git('push', '--quiet', 'origin', 'main');
+  s.git('checkout', '--quiet', '--detach', antara);
+  const r = s.jalan('import-workflows.sh', 'prod');
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /belum ada di main sebagai hasil merge/);
+  assert.doesNotMatch(s.isi('perintah'), /import:workflow|publish:workflow/);
 });
 
 test('impor produksi dari commit lama di main: jalan, dengan catatan', (t) => {
@@ -444,6 +604,14 @@ test('drift: sama berarti diam; berbeda berarti satu alert; --cetak tidak mengir
   assert.match(pesan, /^00-router-test: isi di editor berbeda$/m);
 });
 
+test('drift: workflow yang gagal dijalankan n8n dilaporkan walau isinya sama', (t) => {
+  const s = server(t);
+  assert.equal(s.jalan('import-workflows.sh', 'prod').status, 0);
+  writeFileSync(join(s.d, 'instance.json'), instance((peta) => { peta['00-dispatcher'].pemicuGagal = true; }));
+  assert.equal(s.jalan('cek-drift.sh').status, 1);
+  assert.match(s.pesan()[0], /^00-dispatcher: gagal dijalankan n8n$/m);
+});
+
 test('drift: main sudah maju tetapi belum diimpor juga dilaporkan', (t) => {
   const s = server(t);
   assert.equal(s.jalan('import-workflows.sh', 'prod').status, 0);
@@ -483,7 +651,7 @@ test('ekspor di server: hanya perubahan editor, dan bentrok dengan main dipering
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.deepEqual(folderEkspor(s), [], 'tanpa perubahan tidak meninggalkan folder');
 
-  writeFileSync(join(s.d, 'instance.json'), instance((peta) => geser(peta['00-router-test'])));
+  writeFileSync(join(s.d, 'instance.json'), instance((peta) => geserPublish(peta['00-router-test'])));
   s.majukanMain('00-router-web.json');
   r = s.jalan('export-workflows.sh', 'staging');
   assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -493,7 +661,7 @@ test('ekspor di server: hanya perubahan editor, dan bentrok dengan main dipering
   assert.doesNotMatch(r.stdout, /PERHATIAN/);
 
   rmSync(join(s.d, 'home', folder), { recursive: true });
-  writeFileSync(join(s.d, 'instance.json'), instance((peta) => geser(peta['00-router-web'])));
+  writeFileSync(join(s.d, 'instance.json'), instance((peta) => geserPublish(peta['00-router-web'])));
   r = s.jalan('export-workflows.sh', 'staging');
   assert.match(r.stdout, /PERHATIAN: 00-router-web\.json juga berubah di main/);
 });

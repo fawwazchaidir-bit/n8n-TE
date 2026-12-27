@@ -786,16 +786,18 @@ Usulan developer, disetujui perencana lewat D-59.
 
 ### Cara promosi dijalankan
 
-- `import-workflows.sh prod` hanya jalan dari commit yang sudah ada di `main`, dengan
-  `workflows/` tanpa perubahan lokal. Staging tidak disyaratkan begitu, supaya commit yang
+- `import-workflows.sh prod` hanya jalan dari commit di garis utama `main` (commit merge,
+  bukan commit di dalam cabang PR), dengan `workflows/` tanpa perubahan lokal. Staging tidak disyaratkan begitu, supaya commit yang
   sedang diaudit tetap bisa diuji di sana seperti paket-paket sebelumnya.
 - Impor memeriksa dulu bahwa kredensial yang dibutuhkan ada (n8n mencocokkan berdasarkan
-  nama), dan sesudahnya membuktikan hasilnya: isi di editor, versi yang berjalan, status
-  aktif, antrean publish n8n selesai, dan webhook terdaftar. Webhook tidak dipanggil: router
+  nama), dan sesudahnya membuktikan hasilnya: isi di editor, versi yang di-Publish, versi yang
+  sungguh dijalankan n8n (tanpa pemicu gagal atau antrean tertunda), ID kredensial, dan
+  webhook terdaftar. n8n mencatat Publish sebelum menerapkannya, jadi catatan saja tidak
+  cukup. Webhook tidak dipanggil: router
   bermode `off` menjawab 503, dan memanggil webhook produksi bisa menjalankan workflow.
 - Hanya workflow yang berbeda yang diimpor. Di n8n 3.7.6 impor mematikan setiap workflow
-  yang diimpor, juga yang isinya sama. Kalau impor gagal, skrip menyalakan lagi yang
-  tadinya aktif.
+  yang diimpor, juga yang isinya sama. Kalau impor gagal, skrip menyalakan lagi **versi yang
+  tadi berjalan**, bukan draf editor. Selama bagian itu `Ctrl+C` dan SSH putus diabaikan.
 - `binaryMode: separate` yang ditambahkan editor saat menyimpan tidak dianggap perubahan.
   Data tersemat (`pinData`) di n8n dianggap drift.
 - Commit yang diimpor dicatat di `/var/lib/integrasi/workflows/`. Pemeriksa drift
@@ -807,7 +809,8 @@ Usulan developer, disetujui perencana lewat D-59.
   push.
 - Impor tidak menghapus workflow. Workflow yang diarsipkan dan tidak ada di repo diabaikan
   pemeriksa drift.
-- Penyaring ekspor menahan workflow yang tampak memuat token, kunci, key ID, chat ID, email,
+- Ekspor menahan workflow yang isi editornya belum di-Publish (belum diuji), dan yang tampak
+  memuat token, kunci, rahasia API, password di URL, header Basic, key ID, chat ID, email,
   nomor HP, atau alamat IP publik. Ia tidak mengenali nama orang: diff PR tetap dibaca.
 - Temuan F0-7 m-1: isi pesan alert tidak lagi lewat berkas sementara. Selama disk tidak
   bisa ditulis, catatan monitor dan antrean blokir disimpan di `/run` (memori), lalu

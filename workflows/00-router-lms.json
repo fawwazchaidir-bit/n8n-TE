@@ -20,7 +20,8 @@
         0
       ],
       "webhookId": "c4a06612-a09b-59e0-940e-2cda605431c3",
-      "id": "db954868-ee36-5775-afe9-8335a1dd98bf"
+      "id": "db954868-ee36-5775-afe9-8335a1dd98bf",
+      "notes": "Dikelola dari repo (docs/runbook/04-promosi-workflow.md). Jangan diubah di editor produksi."
     },
     {
       "parameters": {

@@ -75,7 +75,8 @@ hapus_catatan() {
 
 bisa_ditulis() {
   local uji="$1/.uji" hasil=1
-  printf 'x\n' 2>/dev/null >"$uji" && hasil=0
+  # 64 KB: disk yang tinggal beberapa blok tidak cukup untuk semua catatan.
+  head -c 65536 /dev/zero 2>/dev/null >"$uji" && hasil=0
   rm -f "$uji" 2>/dev/null
   return $hasil
 }

@@ -2,13 +2,15 @@
 """Membandingkan dan menyaring workflow n8n (paket F0-9).
 
 Dipakai import-workflows.sh, export-workflows.sh, dan cek-drift.sh. Isi instance n8n
-dibaca dari stdin (hasil kueri di lib-workflows.sh), tidak pernah lewat berkas.
+(workflow, keadaan publikasinya, dan ID/nama kredensial) dibaca dari stdin, hasil kueri di
+lib-workflows.sh, tidak pernah lewat berkas.
 
   banding <folder_workflows> <env>                 selisih antara instance dan folder
   ekspor <folder_dasar> <folder_main> <keluaran>   tulis workflow yang diubah di editor
   rencana <folder_workflows> <env>                 per workflow, urut manifest, dipisah TAB:
                                                    id berkas perlu_impor harus_aktif
-                                                   sekarang_aktif diarsipkan (ya/tidak)
+                                                   sekarang_aktif sehat diarsipkan (ya/tidak)
+                                                   versi_aktif (atau "-")
   kredensial <folder_workflows>                    "jenis<TAB>nama" yang dibutuhkan
   webhook <folder_workflows> <env>                 "id<TAB>metode<TAB>jalur" webhook yang harus terdaftar
 
@@ -20,24 +22,32 @@ import os
 import re
 import sys
 
+# Sejalan dengan .gitleaks.toml, ditambah data pribadi. gitleaks di CI baru melihat berkas
+# sesudah terunggah ke repo public, jadi penyaring ini yang harus menahannya lebih dulu.
 POLA_SENSITIF = (
     ("token bot Telegram", re.compile(r"\d{6,12}:[A-Za-z0-9_-]{30,}")),
-    ("kunci privat", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
+    ("kunci privat", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----|AGE-SECRET-KEY-[A-Z0-9-]{20,}")),
+    ("rahasia API proyek", re.compile(r"(?<![A-Za-z0-9])(?:ints|fmsk|fmss)_[A-Za-z0-9_-]{20,}")),
+    ("password di URL", re.compile(
+        r"(?i)[a-z][a-z0-9+.-]*://[^\s/:@'\"{}]*:(?!\$)[^\s/@'\"{}<>*]{3,}@")),
     ("token JWT", re.compile(r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")),
     ("token Bearer", re.compile(r"(?i)bearer\s+(?!\{)[A-Za-z0-9._~+/=-]{20,}")),
+    ("header Basic", re.compile(r"(?i)\bbasic\s+[A-Za-z0-9+/]{16,}={0,2}")),
     ("kunci 64 heksa", re.compile(r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{64}(?![0-9A-Fa-f])")),
     ("key ID klien", re.compile(r"intk_[0-9a-f]{20}")),
-    ("chat ID Telegram", re.compile(r"-100\d{9,11}(?!\d)")),
+    ("chat ID Telegram", re.compile(r"-100\d{9,11}(?!\d)|(?<![\w.)\]-])-\d{9,13}(?!\d)")),
     ("alamat email", re.compile(
         r"[A-Za-z0-9._%+-]+@(?![A-Za-z0-9.-]*(?:example\.(?:com|org|net)|\.invalid|\.test)\b)"
         r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")),
-    ("nomor HP", re.compile(r"(?<![\w.])(?:\+?62|0)[ -]?8\d(?:[ .-]?\d){6,11}(?!\w)")),
+    ("nomor HP", re.compile(r"(?<!\w)(?<!\d\.)(?:\+?62|0)[ -]{0,3}8\d(?:[ .-]{0,2}\d){6,11}(?!\w)")),
     ("alamat IP", re.compile(
         r"(?<![\d.])(?!(?:10|127)\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|192\.0\.2\.|"
-        r"198\.51\.100\.|203\.0\.113\.|0\.0\.0\.0|255\.)(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")),
+        r"198\.51\.100\.|203\.0\.113\.|0\.0\.0\.0|255\.)(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d)")),
 )
+CHAT_ID = re.compile(r"-?\d{5,}")
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 NAMA_AMAN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,80}")
+VERSI = re.compile(r"[A-Za-z0-9-]{1,64}")
 
 
 def baca_json(jalur):
@@ -95,10 +105,24 @@ def urut_seperti(nilai, acuan):
     return nilai
 
 
+def chat_id_literal(kamus):
+    """Isian chatId yang diketik langsung (bukan ekspresi): ID orang atau grup sungguhan."""
+    calon = [v for k, v in kamus.items() if str(k).replace("_", "").lower() == "chatid"]
+    if str(kamus.get("name", "")).replace("_", "").lower() == "chatid":
+        calon.append(kamus.get("value"))
+    for v in calon:
+        if isinstance(v, dict):
+            v = v.get("value")
+        if isinstance(v, (str, int)) and CHAT_ID.fullmatch(str(v).strip()):
+            yield str(v).strip()
+
+
 def temuan(nilai, di="workflow"):
     """(jenis, nilai, tempat) untuk setiap potongan yang tampak rahasia atau data pribadi."""
     if isinstance(nilai, dict):
         di = f"node \"{nilai['name']}\"" if "type" in nilai and "name" in nilai else di
+        for isi in chat_id_literal(nilai):
+            yield "chat ID Telegram", isi, di
         for k, v in nilai.items():
             yield from temuan(k, di)
             yield from temuan(v, di)
@@ -107,36 +131,74 @@ def temuan(nilai, di="workflow"):
             yield from temuan(v, di)
     elif isinstance(nilai, (str, int)) and not isinstance(nilai, bool):
         teks = UUID.sub(" ", str(nilai))
+        # Nomor HP sering ditulis berkurung: (0812) 3456-7890.
+        tanpa_kurung = teks.replace("(", " ").replace(")", " ")
         for jenis, pola in POLA_SENSITIF:
-            for cocok in pola.finditer(teks):
+            for cocok in pola.finditer(tanpa_kurung if jenis == "nomor HP" else teks):
                 yield jenis, cocok.group(0), di
 
 
 def baca_instance():
+    """({id: workflow}, {(jenis, nama): {id kredensial}})"""
     data = json.load(sys.stdin)
-    if not isinstance(data, list):
-        raise ValueError("isi instance bukan daftar")
-    return {w["id"]: w for w in data}
+    if not (isinstance(data, dict) and isinstance(data.get("workflow"), list)
+            and isinstance(data.get("kredensial"), list)):
+        raise ValueError("isi instance tidak lengkap")
+    kred = {}
+    for k in data["kredensial"]:
+        kred.setdefault((k["type"], k["name"]), set()).add(k["id"])
+    return {w["id"]: w for w in data["workflow"]}, kred
 
 
-def beda_isi(w, repo):
+def jalan_seperti(w, dasar):
+    """"dasar" dengan node dan sambungan versi terbit milik w."""
+    return dict(dasar, nodes=w["terbit"].get("nodes"), connections=w["terbit"].get("connections"))
+
+
+def kredensial_cocok(w, kred):
+    """n8n mencari kredensial berdasarkan ID, sedangkan repo hanya menyimpan nama."""
+    terbit = w.get("terbit") or {}
+    for node in list(w.get("nodes") or []) + list(terbit.get("nodes") or []):
+        if node.get("disabled"):
+            continue
+        for jenis, k in (node.get("credentials") or {}).items():
+            k = k if isinstance(k, dict) else {"name": k}
+            ids = kred.get((jenis, k.get("name")), set())
+            if len(ids) != 1 or k.get("id") not in ids:
+                return False
+    return True
+
+
+def beda_isi(w, repo, kred):
     """Kenapa isi workflow di n8n tidak sama dengan repo (tanpa status aktif)."""
     masalah = []
     if isi_sebanding(w) != isi_sebanding(repo):
         masalah.append("isi di editor berbeda")
-    terbit = w.get("terbit")
-    if terbit is not None:
-        # Yang benar-benar berjalan: node dan sambungan versi terbit.
-        jalan = dict(repo, nodes=terbit.get("nodes"), connections=terbit.get("connections"))
-        if isi_sebanding(jalan) != isi_sebanding(repo):
-            masalah.append("versi yang berjalan berbeda")
+    # Yang benar-benar berjalan: node dan sambungan versi terbit.
+    if w.get("terbit") is not None and isi_sebanding(jalan_seperti(w, repo)) != isi_sebanding(repo):
+        masalah.append("versi yang berjalan berbeda")
     if w.get("pinData"):
         masalah.append("ada data tersemat (pinData)")
+    if not kredensial_cocok(w, kred):
+        masalah.append("kredensial tidak cocok")
     return masalah
 
 
+def keadaan_jalan(w):
+    """Apakah n8n benar-benar menjalankan yang di-Publish, bukan cuma mencatatnya."""
+    if w.get("antrean") in ("pending", "in_progress"):
+        return "sedang diterapkan n8n"
+    if w.get("terbit") is None:
+        return "masih dijalankan n8n" if w.get("versiJalan") else None
+    if w.get("antrean") in ("failed", "partial_success") or w.get("pemicuGagal"):
+        return "gagal dijalankan n8n"
+    if w.get("versiJalan") != w.get("versiAktif"):
+        return "belum dijalankan n8n"
+    return None
+
+
 def banding(folder, env):
-    instance = baca_instance()
+    instance, kred = baca_instance()
     baris = []
     dikenal = set()
     for m in manifest(folder):
@@ -147,10 +209,13 @@ def banding(folder, env):
         if w is None:
             baris.append(f"{wid}: tidak ada di n8n")
             continue
-        masalah = beda_isi(w, repo)
+        masalah = beda_isi(w, repo, kred)
         harus_aktif = bool(m["aktif"][env])
         if harus_aktif != (w.get("terbit") is not None):
             masalah.append("seharusnya aktif" if harus_aktif else "seharusnya mati")
+        keadaan = keadaan_jalan(w)
+        if keadaan:
+            masalah.append(keadaan)
         if w.get("arsip"):
             masalah.append("diarsipkan")
         if masalah:
@@ -167,7 +232,7 @@ def banding(folder, env):
 
 
 def ekspor(dasar, utama, keluaran):
-    instance = baca_instance()
+    instance, _ = baca_instance()
     peta_dasar = {m["id"]: m["berkas"] for m in manifest(dasar)}
     peta_utama = {m["id"]: m["berkas"] for m in manifest(utama)}
     publik = set()
@@ -176,6 +241,8 @@ def ekspor(dasar, utama, keluaran):
             publik.update(t[1] for t in temuan(baca_json(os.path.join(folder, berkas))))
 
     ditulis, ditahan = 0, 0
+    # Dibandingkan tanpa huruf besar/kecil: berkasnya disalin ke komputer Windows.
+    dipakai = {b.lower() for b in [*peta_dasar.values(), *peta_utama.values(), "manifest.json"]}
     for wid, w in sorted(instance.items()):
         berkas = peta_dasar.get(wid) or peta_utama.get(wid)
         baru = berkas is None
@@ -183,15 +250,25 @@ def ekspor(dasar, utama, keluaran):
             if not baru:
                 print(f"CATATAN {wid} diarsipkan di editor; tidak diekspor.")
             continue
+        label = wid if baru else berkas[:-5]
+        # Draf yang belum di-Publish belum pernah dijalankan, jadi belum diuji.
+        belum_publish = w.get("terbit") is not None and isi_sebanding(jalan_seperti(w, w)) != isi_sebanding(w)
         acuan = None
         if not baru:
             folder = dasar if wid in peta_dasar else utama
             acuan = baca_json(os.path.join(folder, berkas))
             if isi_sebanding(w) == isi_sebanding(acuan):
+                if belum_publish:
+                    print(f"CATATAN {label}: versi yang di-Publish berbeda dari isi editor; "
+                          "isi editor sama dengan repo, jadi tidak diekspor.")
                 continue
+        if belum_publish:
+            ditahan += 1
+            print(f"DITAHAN ID {label}: isi editor belum di-Publish. Publish lalu uji, "
+                  "atau batalkan perubahannya, kemudian ekspor lagi.")
+            continue
         hasil = urut_seperti(bersih(w), acuan)
         bocor = sorted({(jenis, di) for jenis, nilai, di in temuan(hasil) if nilai not in publik})
-        label = wid if baru else berkas[:-5]
         if bocor:
             ditahan += 1
             print(f"DITAHAN ID {label}: tampak memuat rahasia atau data pribadi (nilainya tidak ditampilkan).")
@@ -203,10 +280,16 @@ def ekspor(dasar, utama, keluaran):
             print(f"CATATAN data tersemat (pinData) di {label} tidak ikut diekspor.")
         if baru:
             nama = w["name"] if NAMA_AMAN.fullmatch(w["name"]) else wid
-            if not NAMA_AMAN.fullmatch(nama) or f"{nama}.json" in set(peta_utama.values()):
-                nama = f"baru-{ditulis + 1}"
+            if not NAMA_AMAN.fullmatch(nama) or f"{nama}.json".lower() in dipakai:
+                nomor = 1
+                while f"baru-{nomor}.json" in dipakai:
+                    nomor += 1
+                nama = f"baru-{nomor}"
             berkas = f"{nama}.json"
+            dipakai.add(berkas.lower())
             print(f"BARU    {berkas} (belum ada di manifest.json)")
+            if w.get("terbit") is None:
+                print(f"        CATATAN {berkas} belum di-Publish, jadi belum diuji.")
         else:
             print(f"DIUBAH  {berkas}")
             jalur_utama = os.path.join(utama, peta_utama.get(wid, berkas))
@@ -223,22 +306,20 @@ def ekspor(dasar, utama, keluaran):
     return 3 if ditahan else 0
 
 
-def tanpa_id_kredensial(w):
-    """n8n tidak mengisi ID kalau kredensialnya belum ada saat impor; publish lalu gagal."""
-    return any(not (isinstance(k, dict) and k.get("id"))
-               for n in w.get("nodes") or [] if not n.get("disabled")
-               for k in (n.get("credentials") or {}).values())
-
-
 def rencana(folder, env):
-    instance = baca_instance()
+    instance, kred = baca_instance()
     ya = {True: "ya", False: "tidak"}
     for m in manifest(folder):
         w = instance.get(m["id"])
-        impor = w is None or bool(beda_isi(w, baca_json(os.path.join(folder, m["berkas"])))) \
-            or tanpa_id_kredensial(w)
-        print("\t".join((m["id"], m["berkas"], ya[impor], ya[bool(m["aktif"][env])],
-                         ya[bool(w and w.get("terbit") is not None)], ya[bool(w and w.get("arsip"))])))
+        impor = w is None or bool(beda_isi(w, baca_json(os.path.join(folder, m["berkas"])), kred))
+        versi = str((w or {}).get("versiAktif") or "")
+        print("\t".join((
+            m["id"], m["berkas"], ya[impor], ya[bool(m["aktif"][env])],
+            ya[bool(w and w.get("terbit") is not None)],
+            ya[w is None or keadaan_jalan(w) is None],
+            ya[bool(w and w.get("arsip"))],
+            versi if VERSI.fullmatch(versi) else "-",
+        )))
     return 0
 
 
