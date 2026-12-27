@@ -18,6 +18,63 @@
 
 Kesimpulan hanya berlaku untuk commit di atas.
 
+## Audit ulang `883e00b`
+
+- Commit yang diaudit: `883e00be16df9e556cc4b57f5f9c6be2615858c9`
+- Tanggal: 27 Des 2026 (WIB)
+- Acuan tambahan: instruksi revisi v1.8, D-54 sampai D-63
+
+**Layak merge.** 0 Blocker, 0 Mayor. Ketiga Minor dari audit pertama selesai. Commit ini menggantikan `f931d7c` dan
+layak dijalankan di VPS lewat runbook 03. Merge tetap menunggu bukti di runbook 03 bagian 9.
+
+| Temuan | Hasil |
+| --- | --- |
+| m-1, akun Google | Selesai. Runbook menyebut proyek Google Cloud harus memakai akun Workspace kantor |
+| m-2, cara mundur | Selesai. Dijalankan sesuai runbook: hasilnya tepat dua GAGAL yang disebutkan |
+| m-3 / D-60, kunci enkripsi di arsip | Selesai. Kunci tidak ada di kelima arsip volume yang dibuka |
+| D-54 sampai D-63, D-51(c), lima syarat fase B | Tersalin sesuai instruksi |
+
+Yang berubah sejak `f931d7c` hanya empat berkas: `backup.sh`, tesnya, runbook 03, dan
+`KEPUTUSAN.md`. Pengujiannya memakai server tiruan baru yang dipasang dari `main` (`16479c1`),
+dengan n8n, Postgres, `age`, dan `rclone` sungguhan:
+
+| Uji | Hasil |
+| --- | --- |
+| `naik` ke `883e00b` | 131 OK, 0 GAGAL |
+| Volume berisi `config`, `config.bak`, dan salinan kunci bernama lain | Ketiganya tidak ikut. Lampiran lain tetap ikut. Dua salinan dilaporkan di log |
+| Kunci enkripsi di daftar proses dan journal | Tidak ditemukan |
+| `age` atau `gzip` gagal di tengah arsip | Backup gagal dengan jelas dalam hitungan detik, tidak macet, tidak ada proses tertinggal |
+| Lampiran 300 MB | Selesai sekitar 14 detik |
+| Sidik jari arsip di manifest | Cocok |
+| `restore.sh uji` dari backup baru | Lolos |
+| Isi volume produksi diganti dengan isi arsip | n8n membuat `config` sendiri dari kunci server. `periksa` lolos |
+
+### Bukti dari VPS asli
+
+Ditempel di PR pada 27 Des 2026, lalu PR di-merge (`1d0603b`):
+
+- Backup kedua instance terunggah ke Shared drive, empat berkas per instance.
+- Akun server ditolak saat mencoba menghapus berkas backup (403, D-17).
+- Pemulihan backup produksi lolos dan kredensialnya terbuka.
+- `periksa` 133 OK, 0 GAGAL.
+- Heartbeat aktif dengan batas 26 jam (D-18), dan retensi Drive terpasang.
+
+Yang belum terbukti: backup terjadwal pukul 02.00 dan retensi yang benar-benar menghapus berkas
+di Drive, karena belum ada backup yang berumur lebih dari 30 hari.
+
+### Susulan runbook 03 (Minor, tidak menahan)
+
+Keduanya baru terlihat saat pemasangan dan perlu dikerjakan di F0-9:
+
+- **m-4.** `age` 1.4.0 di Windows membuat kunci pascakuantum (`age1pq...`) secara bawaan, dan
+  `backup.sh pasang` menolaknya. Runbook perlu memakai `age-keygen -pq=false`.
+- **m-5.** Pemilik memakai service account Google sebagai Contributor, bukan akun Workspace
+  dengan OAuth, supaya tidak menambah lisensi. Runbook perlu memuat jalur ini beserta cara
+  mengganti kuncinya.
+
+86 uji otomatis lolos, gitleaks bersih, dan enam pemeriksaan CI hijau. Bagian di bawah ini
+adalah audit pertama (`f931d7c`) dan dibiarkan sebagai catatan.
+
 ## Fokus audit
 
 | Fokus | Hasil |
