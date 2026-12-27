@@ -45,17 +45,27 @@ menit).
 sudo bash /opt/n8n-TE/infra/scripts/import-workflows.sh staging
 ```
 
-Butuh beberapa menit. Baris terakhir harus `Selesai: staging sama dengan workflows/ ...`.
-Perintah ini menimpa isi editor staging, jadi tarik dulu perubahan yang masih dibutuhkan
-(bagian 6).
+Hanya workflow yang **berbeda** yang diimpor. Baris terakhir harus
+`Selesai: staging sama dengan workflows/ ...`. Workflow yang berbeda di editor staging akan
+ditimpa, jadi tarik dulu perubahan yang masih dibutuhkan (bagian 6).
+
+Kalau `GAGAL`:
+
+| Pesan | Tindakan |
+| --- | --- |
+| `Buat dulu di editor ...` | Buat kredensial dengan nama persis itu (bagian 1), ulangi |
+| `Diarsipkan di editor ...` | Di daftar workflow pakai filter **Show archived**, lalu **Unarchive**, ulangi |
+| `Impor gagal` | Workflow yang tadinya aktif sudah dinyalakan lagi dengan isi lama. Kirim pesan galatnya ke sesi developer |
+| `belum sama dengan repo` atau `n8n gagal menjalankan` | Ulangi sekali. Kalau tetap, `sudo bash /opt/n8n-TE/infra/scripts/deploy.sh logs staging` (ganti `prod` untuk produksi), lalu kirim bagian yang berisi galat |
 
 Uji router di staging dengan [runbook 06](06-workflow-staging.md) bagian 6 (kirim event uji).
 Harus berakhir `HASIL: semua skenario sesuai`.
 
 ## 4. Impor ke produksi
 
-Hanya bisa dari commit yang sudah ada di `main`. Selama impor, webhook produksi terputus
-sebentar, jadi pilih jam sepi.
+Hanya bisa dari commit yang sudah ada di `main`. Webhook milik workflow yang diimpor terputus
+selama impor. Impor **pertama** memuat semua workflow (sekitar dua sampai lima menit), jadi
+pilih jam sepi. Sesudahnya hanya yang berubah, biasanya kurang dari setengah menit.
 
 ```bash
 sudo bash /opt/n8n-TE/infra/scripts/import-workflows.sh prod
@@ -88,6 +98,8 @@ sudo git -C /opt/n8n-TE rev-parse HEAD
 ## 6. Mengubah workflow
 
 1. Ubah di editor **staging** (`http://127.0.0.1:5679`), klik **Publish**, lalu uji.
+   Saat menyimpan, editor juga merapikan posisi node dan membuang isian yang masih bawaan.
+   Selisih seperti itu di diff PR wajar.
 2. Tarik perubahannya ke berkas:
 
 ```bash
@@ -139,6 +151,9 @@ Tindakan: runbook 04, bagian alert drift. [DRIFT]
 | `ID ...: ada di n8n tetapi tidak di repo` | Workflow dibuat langsung di produksi | Lihat isinya, **Unpublish**, lalu **Archive** |
 | `pemeriksa drift gagal` | Tidak bisa diperiksa (GitHub, database, atau disk) | `sudo journalctl -t integrasi-drift -n 30`, lalu periksa manual |
 
+Editor n8n menyimpan otomatis: menggeser satu node di editor **produksi** pun terhitung
+berubah. Buka produksi hanya untuk melihat eksekusi.
+
 Kalau perubahan di produksi itu memang dibutuhkan, buat ulang di staging dan lewati alur di
 bagian 6. Jangan biarkan hanya ada di produksi.
 
@@ -167,7 +182,8 @@ Lewat PR: hapus berkasnya, barisnya di `manifest.json`, dan di `workflows/README
 
 Tempel tanpa data rahasia:
 
-1. Baris terakhir impor staging, lalu ringkasan 07.00 yang sudah memuat baris backup.
+1. Baris terakhir impor staging, lalu ringkasan 07.00 yang sudah memuat baris backup. Tidak
+   perlu menunggu pagi: di editor staging buka `00-daily-summary`, lalu **Execute workflow**.
 2. Baris terakhir impor produksi, jawaban `503` dari router produksi, dan bagian
    `12. Paket F0-9` dari `periksa`.
 3. Uji drift: di editor **produksi**, buka `00-router-test`, ubah sedikit catatan node

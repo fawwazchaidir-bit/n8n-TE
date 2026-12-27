@@ -791,7 +791,13 @@ Usulan developer, disetujui perencana lewat D-59.
   sedang diaudit tetap bisa diuji di sana seperti paket-paket sebelumnya.
 - Impor memeriksa dulu bahwa kredensial yang dibutuhkan ada (n8n mencocokkan berdasarkan
   nama), dan sesudahnya membuktikan hasilnya: isi di editor, versi yang berjalan, status
-  aktif, dan semua webhook menjawab.
+  aktif, antrean publish n8n selesai, dan webhook terdaftar. Webhook tidak dipanggil: router
+  bermode `off` menjawab 503, dan memanggil webhook produksi bisa menjalankan workflow.
+- Hanya workflow yang berbeda yang diimpor. Di n8n 3.7.6 impor mematikan setiap workflow
+  yang diimpor, juga yang isinya sama. Kalau impor gagal, skrip menyalakan lagi yang
+  tadinya aktif.
+- `binaryMode: separate` yang ditambahkan editor saat menyimpan tidak dianggap perubahan.
+  Data tersemat (`pinData`) di n8n dianggap drift.
 - Commit yang diimpor dicatat di `/var/lib/integrasi/workflows/`. Pemeriksa drift
   menyebutnya, supaya "belum diimpor" terbedakan dari "diubah di produksi".
 - Drift dan ekspor membaca database n8n (`workflow_entity` dan `workflow_history`), karena
