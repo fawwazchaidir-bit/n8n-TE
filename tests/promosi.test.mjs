@@ -218,6 +218,35 @@ test('ekspor: rahasia dan data pribadi ditahan tanpa menampilkan nilainya', (t) 
     ['nomor HP', ['+62 (812)', '3456 7890'].join(' ')],
     ['chat ID Telegram', ['-4', '123456789'].join('')],
   ];
+  const rangkai = (...bagian) => bagian.join('');
+  const uuid = rangkai('1f2e3d4c', '-0000-4000-8000-', '0123456789ab');
+  const kunci = rangkai('rahasia', 'Palsu1234');
+  const sandi = rangkai('tanpaAngka', 'SamaSekali');
+  bentukLain.push(
+    ['kunci Google', rangkai('AI', 'za', 'Sy'.repeat(18))],
+    ['token GitHub', rangkai('gh', 'p_', 'Ab1'.repeat(12))],
+    ['token GitHub', rangkai('github', '_pat_', 'Ab1'.repeat(12))],
+    ['kunci API sk-', rangkai('s', 'k-proj-', 'Ab1'.repeat(12))],
+    ['token Meta', rangkai('EA', 'A', 'Bz9'.repeat(20))],
+    ['API key', `{"X-Api-Key": "${kunci}"}`],
+    ['API key', `const apiKey = '${kunci}';`],
+    ['API key', `curl -H "X-Api-Key: ${kunci}" http://localhost`],
+    ['API key', `headers['X-Api-Key'] = '${kunci}';`],
+    ['API key', `const headers = { 'X-Api-Key': \`${kunci}\` };`],
+    ['API key', `const apiKey = $env.API_KEY || '${kunci}';`],
+    ['API key', `const k = $env.API_KEY ?? "${kunci}";`],
+    ['API key', `if (headers['x-api-key'] !== '${kunci}') return [];`],
+    ['API key', `req.setRequestHeader('X-Api-Key', '${kunci}')`],
+    ['API key', `headers = { 'X-Api-Key': '${uuid}' }`],
+    ['API key', `curl --header 'X-Api-Key: ${sandi}' http://localhost`],
+    ['URL heartbeat', `https://hc-ping.com/${uuid}`],
+    ['URL heartbeat', rangkai('https://uptime.betterstack.com/api/v1/', 'heartbeat/AbC123def456')],
+    ['URL heartbeat', rangkai('https://kuma.example.org/api/', 'push/Ab12Cd34Ef?status=up')],
+    ['URL heartbeat', rangkai('https://heartbeat.uptimerobot.com/', 'm123456789-abcdef')],
+    ['NIK \\(angka 16 digit\\)', rangkai('3201', '234567890123')],
+    ['alamat IP', rangkai('2606:4700', ':4700::1111')],
+    ['alamat IP', rangkai('IP:2400:cb00', ':2048:1::6814:1')],
+  );
   const semua = [...Object.entries(contoh), ...bentukLain];
   for (const [jenis, nilai] of semua) {
     const r = alat(['ekspor', FOLDER, FOLDER, d], instance((peta) => {
@@ -225,7 +254,7 @@ test('ekspor: rahasia dan data pribadi ditahan tanpa menampilkan nilainya', (t) 
       publikasi(peta['00-router-test']);
     }));
     assert.equal(r.status, 3, `${jenis}: ${r.stdout}${r.stderr}`);
-    assert.match(r.stdout, new RegExp(`${jenis} di node "Webhook"`), jenis);
+    assert.match(r.stdout, new RegExp(`${jenis} di node "Webhook"`), `${jenis}: ${r.stdout}`);
     assert.ok(!(r.stdout + r.stderr).includes(nilai), `${jenis} tercetak`);
     assert.deepEqual(readdirSync(d), [], jenis);
   }
@@ -243,10 +272,52 @@ test('ekspor: rahasia dan data pribadi ditahan tanpa menampilkan nilainya', (t) 
     assert.match(r.stdout, /chat ID Telegram di node "Webhook"/);
     assert.ok(!r.stdout.includes('123456789'));
   }
+  // Header atau isian kredensial yang diketik langsung, dan NIK yang tersimpan sebagai angka.
+  for (const [jenis, parameter] of [
+    ['API key atau token', { name: 'X-Api-Key', value: 'sandiTanpaAngka' }],
+    ['API key atau token', { name: 'xi-api-key', value: '=abcdefghij' }],
+    ['API key atau token', { name: 'Authorization', value: 'Token abcdefghij' }],
+    ['API key atau token', { 'x-api-key': 'abcdefghij' }],
+    ['NIK', { nomor: Number(rangkai('3201', '234567890123')) }],
+    ['API key atau token', { name: 'X-Api-Key', value: "={{ 'abcdefghij' }}" }],
+    ['API key atau token', { name: 'X-Api-Key', value: "={{ $env.KUNCI || 'abcdefghij' }}" }],
+    ['API key atau token', { name: 'X-Api-Key', value: uuid }],
+    ['API key atau token', { jsonHeaders: '{"X-Api-Key": "sandiTanpaAngka"}' }],
+    ['API key atau token', { jsonHeaders: '={"X-Api-Key": "abc:def!ghi#jkl"}' }],
+    ['API key atau token', { jsonBody: `{"a": [{"name": "Authorization", "value": "${uuid}"}]}` }],
+  ]) {
+    const r = alat(['ekspor', FOLDER, FOLDER, d], instance((peta) => {
+      Object.assign(peta['00-router-test'].nodes[0].parameters, { isian: parameter });
+      publikasi(peta['00-router-test']);
+    }));
+    assert.equal(r.status, 3, `${JSON.stringify(parameter)}: ${r.stdout}`);
+    assert.match(r.stdout, new RegExp(`${jenis}.* di node "Webhook"`));
+    assert.doesNotMatch(r.stdout, /sandiTanpaAngka|abcdefghij|3201234567|abc:def|1f2e3d4c/);
+    assert.deepEqual(readdirSync(d), []);
+  }
+  // Ekspresi, rujukan variabel, SQL, jam, alamat bukan publik, dan kata biasa tidak ditahan.
+  const wajar = {
+    a: { name: 'X-Api-Key', value: '={{ $env.API_KEY }}' },
+    b: { name: 'Authorization', value: '=Bearer {{ $json.token }}' },
+    c: 'const apiKey = $json.apiKey; headers: { "x-api-key": $env.KUNCI_2 }',
+    d: 'Header X-Api-Key: tersimpan di kredensial',
+    e: "select now()::date, '5'::dec, x::bad from t where jam = '10:00:00'",
+    f: 'MAC 00:11:22:33:44:55, lokal ::1 dan fe80::1, contoh 2001:db8::1, privat fd12:3456::1',
+    g: 'const bagi = 0.3333333333333333; const maks = 9007199254740991;',
+    h: 'task-management-automation-flow dan risk-based-authentication-settings',
+    i: 'https://n8n.trilogikaedutama.id/healthz/readiness dan https://example.com/heartbeat',
+    j: '=https://hc-ping.com/{{$env.HEARTBEAT}}',
+    k: { jsonHeaders: '={"X-Api-Key": "{{ $env.API_KEY }}", "Authorization": "Bearer {{ $json.token }}"}' },
+    l: { name: 'X-Api-Key', value: "={{ $('Ambil Kunci 2').item.json.kunci || '' }}" },
+    m: "headers['x-api-key'] = $env.API_KEY_2; const apiKey = $json['apiKey']; const h = { 'X-Api-Key': apiKey };",
+    n: 'const wajib = ["apiKey", "username"]; if (auth === "apiKey") return "headerAuth";',
+    o: 'headers: { "x-api-key": "={{$env.API_KEY}}" }',
+  };
   const bersihSaja = alat(['ekspor', FOLDER, FOLDER, d], instance((peta) => {
     Object.assign(peta['00-router-test'].nodes[0].parameters, {
       chatId: '={{ $json.chat_id }}', url: 'http://localhost:5678/x', teks: 'basic configuration, versi 2026-12-27',
       additionalFields: { chatIds: '={{ $json.ids }}', userIds: '' }, userId: 'pemilik', chatIdField: 'message.chat.id',
+      wajar,
     });
     publikasi(peta['00-router-test']);
   }));

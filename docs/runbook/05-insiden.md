@@ -16,7 +16,7 @@ IP (server, admin, atau yang diblokir).
 | `infra/scripts/cek-drift.sh` | cron server, 06.30 WIB | Workflow produksi berbeda dari `main` |
 | Pemantau uptime eksternal | layanan di luar server | Server atau n8n tidak bisa dijangkau sama sekali (D-18) |
 
-Tiga yang pertama mengirim ke grup Telegram "Integrasi Trilogika". `monitor.sh` berjalan di
+Empat yang pertama mengirim ke grup Telegram "Integrasi Trilogika". `monitor.sh` berjalan di
 luar n8n, jadi tetap memberi tahu saat n8n mati. Kalau seluruh server mati, hanya pemantau
 eksternal yang bisa memberi tahu.
 

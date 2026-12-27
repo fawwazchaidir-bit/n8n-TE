@@ -13,10 +13,10 @@ Hanya sesi perencana dan pemilik yang mengubah keputusan.
 | A-01 | Satu VPS Hostinger baru khusus integrasi: 2 vCPU, 8 GB RAM, 100 GB NVMe. Tidak dipakai bersama aplikasi lain | Dikunci (24 Des 2026) | — |
 | A-02 | VPS kosong: Ubuntu 26.04 LTS polos tanpa template Hostinger (dukungan standar sampai April 2031). Docker dan seluruh stack dipasang dari repo | Dikunci (24 Des 2026) | — |
 | A-03 | Domain `n8n.trilogikaedutama.id` (produksi) dan `n8n-staging.trilogikaedutama.id` (staging), keduanya mengarah ke IP VPS yang sama | Dikonfirmasi pemilik (24 Des 2026) | F0-2 |
-| A-04 | Repo `n8n-TE` **tetap public atas keputusan pemilik (24 Des 2026); aturan tambahan ada di revisi v1.1** | Asumsi | F0-1 |
-| A-05 | Autentikasi event masuk memakai skema `FMS1-HMAC-SHA256` milik Finance, dengan header dan string kanonik yang sama, supaya Web utama bisa memakai ulang klien FMS-nya (sejalan dengan K3) | Asumsi | F0-6 |
-| A-06 | Alert dikirim ke grup Telegram “Integrasi Trilogika” | Asumsi | F0-7 |
-| A-07 | Backup terenkripsi disalin ke Google Drive kantor lewat `rclone`, sama seperti tujuan backup Finance (keputusan Finance #141) | Asumsi | F0-8 |
+| A-04 | Repo `n8n-TE` **tetap public atas keputusan pemilik (24 Des 2026); aturan tambahan ada di revisi v1.1** | Dikonfirmasi pemilik (27 Des 2026) | F0-1 |
+| A-05 | Autentikasi event masuk memakai skema `FMS1-HMAC-SHA256` milik Finance, dengan header dan string kanonik yang sama, supaya Web utama bisa memakai ulang klien FMS-nya (sejalan dengan K3) | Dikonfirmasi pemilik (27 Des 2026) | F0-6 |
+| A-06 | Alert dikirim ke grup Telegram “Integrasi Trilogika” | Dikonfirmasi pemilik (27 Des 2026) | F0-7 |
+| A-07 | Backup terenkripsi disalin ke Google Drive kantor lewat `rclone`, sama seperti tujuan backup Finance (keputusan Finance #141) | Dikonfirmasi pemilik (27 Des 2026) | F0-8 |
 | A-08 | Sesi AI tidak diberi akses SSH ke server. Semua langkah di server dijalankan pemilik/admin dari runbook yang disiapkan developer | Dikonfirmasi pemilik (24 Des 2026) | F0-2 |
 
 ## Keputusan revisi v1.1 (D-04 sampai D-20)
@@ -810,8 +810,10 @@ Usulan developer, disetujui perencana lewat D-59.
 - Impor tidak menghapus workflow. Workflow yang diarsipkan dan tidak ada di repo diabaikan
   pemeriksa drift.
 - Ekspor menahan workflow yang isi editornya belum di-Publish (belum diuji), dan yang tampak
-  memuat token, kunci, rahasia API, password di URL, header Basic, key ID, chat ID dan user ID Telegram, email,
-  nomor HP, atau alamat IP publik. Ia tidak mengenali nama orang: diff PR tetap dibaca.
+  memuat token, kunci (termasuk Google, GitHub, `sk-`, Meta), rahasia API, API key yang
+  diketik langsung, password di URL, header Basic, URL heartbeat, NIK, key ID, chat ID dan
+  user ID Telegram, email, nomor HP, atau alamat IP publik (IPv4 dan IPv6). Ia tidak
+  mengenali nama orang: diff PR tetap dibaca.
 - Temuan F0-7 m-1: isi pesan alert tidak lagi lewat berkas sementara. Selama disk tidak
   bisa ditulis, catatan monitor dan antrean blokir disimpan di `/run` (memori), lalu
   dikembalikan ke disk.

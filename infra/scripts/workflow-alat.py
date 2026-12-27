@@ -17,6 +17,7 @@ lib-workflows.sh, tidak pernah lewat berkas.
 Kode keluar: 0 beres, 1 ada selisih, 3 ada yang ditahan, 2 galat.
 """
 import copy
+import ipaddress
 import json
 import os
 import re
@@ -33,6 +34,12 @@ POLA_SENSITIF = (
     ("token JWT", re.compile(r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")),
     ("token Bearer", re.compile(r"(?i)bearer\s+(?!\{)[A-Za-z0-9._~+/=-]{20,}")),
     ("header Basic", re.compile(r"(?i)\bbasic\s+[A-Za-z0-9+/]{16,}={0,2}")),
+    ("kunci Google", re.compile(r"(?<![A-Za-z0-9_-])AIza[A-Za-z0-9_-]{30,}")),
+    ("token GitHub", re.compile(r"(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})")),
+    ("kunci API sk-", re.compile(r"(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}")),
+    ("token Meta", re.compile(r"(?<![A-Za-z0-9+/_-])EAA[A-Za-z0-9]{20,}")),
+    # 9007199254740991 adalah batas angka aman JavaScript, bukan NIK.
+    ("NIK (angka 16 digit)", re.compile(r"(?<!\d)(?<!\d\.)(?!9007199254740991)\d{16}(?!\d)(?!\.\d)")),
     ("kunci 64 heksa", re.compile(r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{64}(?![0-9A-Fa-f])")),
     ("key ID klien", re.compile(r"intk_[0-9a-f]{20}")),
     ("chat ID Telegram", re.compile(r"-100\d{9,11}(?!\d)|(?<![\w.)\]-])-\d{9,13}(?!\d)")),
@@ -44,6 +51,23 @@ POLA_SENSITIF = (
         r"(?<![\d.])(?!(?:10|127)\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|192\.0\.2\.|"
         r"198\.51\.100\.|203\.0\.113\.|0\.0\.0\.0|255\.)(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d)")),
 )
+# Diperiksa sebelum UUID dibuang: token heartbeat sering berbentuk UUID.
+URL = re.compile(r"(?i)https?://[^\s\"'<>{}]+")
+PENANDA_HEARTBEAT = re.compile(
+    r"(?i)(?:heartbeat[^/]*/|/api/push/|/ping/|/hb/|hc-ping\.com/|cronitor\.link/p/|nosnch\.in/|"
+    r"push\.statuscake\.com/|ping\.checklyhq\.com/).{8}")
+# API key yang ditulis di dalam kode, JSON, atau perintah curl. Juga sebelum UUID dibuang.
+API_KEY_DIKETIK = re.compile(r"""(?ix)
+    api[-_]?key ["'`]? \s* \]? \s* (?: : | ={1,3} | !==? | \|\| | \?\? ) \s*   # nama lalu pemisah
+      (["'`]) (?![$={]) [^\s"'`]{8,} \1                                          # nilai berkutip
+  | api[-_]?key ["'`]? \s* , \s* (["'`]) (?=[^\s"'`]*\d) [^\s"'`]{8,} \2        # set('X-Api-Key', '...')
+  | (?:-H|--header) \s* ["'] x-(?:[a-z0-9]+-)?api-?key \s* : \s* [^\s"'${]{8,}   # curl
+  | x-(?:[a-z0-9]+-)?api-?key \s* : \s* (?=[^\s"'`]*\d) [a-z0-9._~+/=-]{8,}       # baris header
+""")
+LITERAL_CADANGAN = re.compile(r"""(?:\|\||\?\?)\s*(["'`])[^\s"'`]{6,}\1""")
+LITERAL_EKSPRESI = re.compile(r"""\{\{\s*(["'`])((?:(?!\1).)*)\1\s*\}\}""", re.S)
+CALON_IPV6 = re.compile(r"(?<![0-9A-Za-z_])[0-9A-Fa-f]*:[0-9A-Fa-f:.]+(?![0-9A-Za-z_])")
+IPV6_UMUM = ipaddress.ip_network("2000::/3")
 CHAT_ID = re.compile(r"-?\d{5,}")
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 NAMA_AMAN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,80}")
@@ -126,12 +150,56 @@ def chat_id_literal(kamus):
                 yield potongan.strip()
 
 
+def isian_kunci(nama):
+    """Nama header atau isian yang nilainya adalah kredensial, misalnya X-Api-Key."""
+    n = re.sub(r"[-_ ]", "", str(nama)).lower()
+    return n.endswith("apikey") or n in (
+        "authorization", "proxyauthorization", "xauthtoken", "accesstoken", "xaccesstoken",
+        "apitoken", "xapitoken")
+
+
+def bagian_diketik(v):
+    """Bagian nilai yang sungguh diketik, bukan yang baru dihitung n8n saat jalan."""
+    if not v.startswith("=") and "{{" not in v:
+        return v
+    if LITERAL_CADANGAN.search(v):
+        return v
+    v = LITERAL_EKSPRESI.sub(r"\2", v.removeprefix("="))
+    return re.sub(r"\{\{.*?\}\}", " ", v, flags=re.S)
+
+
+def kunci_diketik(kamus):
+    """Nilai header atau isian kredensial yang diketik langsung, bukan lewat ekspresi."""
+    calon = [v for k, v in kamus.items() if isian_kunci(k)]
+    if isian_kunci(kamus.get("name", "")):
+        calon.append(kamus.get("value"))
+    for v in calon:
+        if not isinstance(v, str):
+            continue
+        if len(re.sub(r"(?i)\b(?:bearer|basic|token|apikey|key|bot)\b", " ", bagian_diketik(v)).strip()) >= 6:
+            yield v
+
+
+def ipv6_publik(calon):
+    # Tanda baca akhir kalimat ikut tertangkap; "::" di ujung alamat dipertahankan.
+    calon = calon.rstrip(".")
+    if calon.endswith(":") and not calon.endswith("::"):
+        calon = calon[:-1]
+    try:
+        alamat = ipaddress.ip_address(calon)
+    except ValueError:
+        return False
+    return alamat.version == 6 and alamat in IPV6_UMUM and alamat.is_global
+
+
 def temuan(nilai, di="workflow"):
     """(jenis, nilai, tempat) untuk setiap potongan yang tampak rahasia atau data pribadi."""
     if isinstance(nilai, dict):
         di = f"node \"{nilai['name']}\"" if "type" in nilai and "name" in nilai else di
         for isi in chat_id_literal(nilai):
             yield "chat ID Telegram", isi, di
+        for isi in kunci_diketik(nilai):
+            yield "API key atau token yang diketik langsung", isi, di
         for k, v in nilai.items():
             yield from temuan(k, di)
             yield from temuan(v, di)
@@ -139,7 +207,26 @@ def temuan(nilai, di="workflow"):
         for v in nilai:
             yield from temuan(v, di)
     elif isinstance(nilai, (str, int)) and not isinstance(nilai, bool):
+        for cocok in URL.finditer(str(nilai)):
+            if PENANDA_HEARTBEAT.search(cocok.group(0)):
+                yield "URL heartbeat", cocok.group(0), di
+        for cocok in API_KEY_DIKETIK.finditer(str(nilai)):
+            yield "API key", cocok.group(0), di
+        # jsonHeaders, jsonBody, dan sejenisnya: isinya diperiksa seperti isian biasa.
+        json_teks = str(nilai).removeprefix("=").strip()
+        if json_teks.startswith(("{", "[")):
+            try:
+                urai = json.loads(json_teks)
+            except (ValueError, RecursionError):
+                urai = None
+            if urai is not None:
+                # Tempatnya tetap node ini, bukan nama apa pun di dalam JSON.
+                for jenis, isi, _ in temuan(urai):
+                    yield jenis, isi, di
         teks = UUID.sub(" ", str(nilai))
+        for cocok in CALON_IPV6.finditer(teks):
+            if ipv6_publik(cocok.group(0)):
+                yield "alamat IP", cocok.group(0), di
         # Nomor HP sering ditulis berkurung: (0812) 3456-7890.
         tanpa_kurung = teks.replace("(", " ").replace(")", " ")
         for jenis, pola in POLA_SENSITIF:

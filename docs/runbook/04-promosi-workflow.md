@@ -204,8 +204,10 @@ Lewat PR: hapus berkasnya, barisnya di `manifest.json`, dan di `workflows/README
 ## 9. Mundur dan mematikan
 
 - **Mundur ke versi workflow sebelumnya:** utamakan lewat PR yang membatalkan perubahannya.
-  Kalau mendesak, `checkout` commit `main` sebelumnya lalu impor. Alert drift akan muncul
-  sampai `main` ikut dimundurkan.
+  Kalau mendesak, **hapus dulu jadwal drift** (`sudo rm /etc/cron.d/integrasi-drift`), baru
+  `checkout` commit `main` sebelumnya lalu impor. Impor produksi memasang jadwal itu lagi
+  kalau commit tersebut sudah memuat pemeriksa drift, dan alertnya muncul sampai `main` ikut
+  dimundurkan.
 - **Mematikan satu workflow:** **Unpublish** di editor (lalu samakan `manifest.json` lewat PR).
 - **Mematikan pemeriksa drift:** `sudo rm /etc/cron.d/integrasi-drift`. Impor produksi
   berikutnya memasangnya lagi, dan `deploy.sh periksa` menandainya `GAGAL` selama hilang.
