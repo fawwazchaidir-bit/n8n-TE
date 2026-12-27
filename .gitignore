@@ -62,3 +62,6 @@ kunci*.txt
 *.bak
 *.zip
 node_modules/
+
+# Bytecode Python
+__pycache__/

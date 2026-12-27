@@ -20,7 +20,6 @@ readonly JEDA=${INTEGRASI_JEDA_KIRIM:-5}
 
 token=""
 chat=""
-kerja=""
 
 gagal() {
   printf 'GAGAL: %s\n' "$*" >&2
@@ -47,28 +46,31 @@ muat() {
 
 # Mengirim $1. Gagal sementara (jaringan, 429, 5xx) dicoba ulang. Penolakan lain (token atau
 # chat ID salah) langsung dilaporkan tanpa dicoba ulang.
+# Isi pesan dan jawaban lewat pipa, tanpa berkas sementara: saat disk atau /tmp penuh,
+# berkas itu kosong dan pesannya ditolak Telegram.
 kirim() {
-  local teks=$1 ke kode alasan
+  local teks=$1 jawaban="" ke kode alasan
   ((${#teks} <= BATAS_PESAN)) || teks="${teks:0:BATAS_PESAN} (dipotong)"
-  kerja=$(mktemp -d)
-  trap 'rm -rf "$kerja"' EXIT
-  printf '%s' "$teks" >"$kerja/teks"
   for ((ke = 1; ke <= PERCOBAAN; ke++)); do
     # printf adalah perintah bawaan bash, jadi token tidak muncul di daftar proses.
-    kode=$(printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$token" |
-      curl -sS --config - --connect-timeout 5 --max-time 15 \
-        -o "$kerja/jawaban" -w '%{http_code}' \
+    if jawaban=$(printf '%s' "$teks" |
+      curl -sS --config <(printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$token") \
+        --connect-timeout 5 --max-time 15 -w '\n%{http_code}' \
         --data-urlencode "chat_id=$chat" \
         --data-urlencode "disable_web_page_preview=true" \
-        --data-urlencode "text@$kerja/teks" 2>"$kerja/galat") || kode=000
+        --data-urlencode "text@-" 2>&1); then
+      kode=${jawaban##*$'\n'}
+    else
+      kode=000
+    fi
     case $kode in
       200) return 0 ;;
       000 | 429 | 5??) ((ke == PERCOBAAN)) || sleep "$JEDA" ;;
       *) break ;;
     esac
   done
-  alasan=$(sed -n 's/.*"description":"\([^"]*\)".*/\1/p' "$kerja/jawaban" 2>/dev/null || true)
-  [[ -n $alasan ]] || alasan=$(head -n 1 "$kerja/galat" 2>/dev/null || true)
+  alasan=$(printf '%s\n' "$jawaban" | sed -n 's/.*"description":"\([^"]*\)".*/\1/p')
+  [[ -n $alasan ]] || alasan=${jawaban%%$'\n'*}
   printf 'Telegram tidak menerima pesan (kode HTTP %s): %s\n' "$kode" "${alasan//"$token"/***}" >&2
   return 1
 }

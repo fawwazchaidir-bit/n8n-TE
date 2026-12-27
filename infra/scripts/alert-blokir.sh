@@ -15,10 +15,11 @@ set -uo pipefail
 umask 077
 export LC_ALL=C.UTF-8 TZ=Asia/Jakarta
 
-readonly STATE=${INTEGRASI_STATE:-/var/lib/integrasi/monitor}
+readonly DISK=${INTEGRASI_STATE:-/var/lib/integrasi/monitor}
+STATE=$DISK
+# Antrean di memori, dipakai saat disk penuh supaya alert blokir tetap terkirim.
+readonly MEMORI=${INTEGRASI_CADANGAN:-/run/integrasi-monitor}-blokir
 readonly SAKLAR=${INTEGRASI_SECRETS:-/etc/integrasi}/alert-blokir.mati
-readonly ANTRE=$STATE/blokir.antre
-readonly DIKIRIM=$STATE/blokir.dikirim # sedang dikirim; tersisa bila pengiriman gagal
 readonly JEDA=${INTEGRASI_JEDA_BLOKIR:-60}
 readonly BARIS_MAKS=15
 readonly IP_UJI=192.0.2.1 # dipakai "deploy.sh periksa"; alamat khusus dokumentasi
@@ -65,6 +66,19 @@ ambil_antrean() {
   ) 7>"$STATE/blokir.antre.lock"
 }
 
+# Antrean yang sudah ada di disk sebelum disk penuh dipindah ke memori: membaca dan
+# menghapus tetap bisa. Kunci di disk dibuka baca saja, supaya tidak perlu menulis.
+ambil_disk() {
+  [[ $STATE == "$MEMORI" && -e $DISK/blokir.kirim.lock && -e $DISK/blokir.antre.lock ]] || return 0
+  (
+    flock -n 5 || exit 0 # pengirim yang masih memakai disk sedang jalan
+    flock -w 30 6 || exit 0
+    for f in "$DISK/blokir.dikirim" "$DISK/blokir.antre"; do
+      [[ ! -s $f ]] || { cat "$f" >>"$DIKIRIM" && rm -f "$f"; }
+    done
+  ) 5<"$DISK/blokir.kirim.lock" 6<"$DISK/blokir.antre.lock"
+}
+
 susun() {
   local jumlah waktu jail ip baris=0
   jumlah=$(wc -l <"$DIKIRIM")
@@ -84,6 +98,14 @@ kirim() {
   exec 8>"$STATE/blokir.kirim.lock" || return 1
   # Pengirim lain sedang jalan: ia yang mengambil catatan baru.
   flock -n 8 || return 0
+  # Sisa antrean dari masa disk penuh ikut dikirim begitu disk bisa ditulis lagi.
+  if [[ $STATE != "$MEMORI" && -d $MEMORI ]]; then
+    local f
+    for f in "$MEMORI/blokir.dikirim" "$MEMORI/blokir.antre"; do
+      [[ ! -s $f ]] || { cat "$f" >>"$DIKIRIM" && rm -f "$f"; }
+    done
+  fi
+  ambil_disk
   while [[ -s $ANTRE || -s $DIKIRIM ]]; do
     terakhir=0
     [[ ! -f $STATE/blokir.terakhir ]] || read -r terakhir <"$STATE/blokir.terakhir"
@@ -98,6 +120,15 @@ kirim() {
 }
 
 install -d -m 700 "$STATE" || exit 1
+# Diuji dengan 64 KB: disk yang tinggal beberapa blok tidak cukup untuk memindahkan antrean.
+if ! head -c 65536 /dev/zero 2>/dev/null >"$STATE/.uji-blokir"; then
+  STATE=$MEMORI
+  install -d -m 700 "$STATE" || exit 1
+fi
+rm -f "$STATE/.uji-blokir" 2>/dev/null
+readonly STATE
+readonly ANTRE=$STATE/blokir.antre
+readonly DIKIRIM=$STATE/blokir.dikirim # sedang dikirim; tersisa bila pengiriman gagal
 # Selama dimatikan, tidak mencatat dan tidak mengirim.
 [[ ! -e $SAKLAR ]] || exit 0
 case ${1:-} in

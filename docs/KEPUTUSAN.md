@@ -1,6 +1,6 @@
 # Log Keputusan
 
-Sumber: "Instruksi Developer Fase 0 — Infrastruktur Integrasi n8n" (24 Des 2026), termasuk revisi v1.1 sampai v1.7.
+Sumber: "Instruksi Developer Fase 0 — Infrastruktur Integrasi n8n" (24 Des 2026), termasuk revisi v1.1 sampai v1.10.
 Hanya sesi perencana dan pemilik yang mengubah keputusan.
 
 ## Keputusan dan asumsi
@@ -8,15 +8,15 @@ Hanya sesi perencana dan pemilik yang mengubah keputusan.
 | Kode | Keputusan | Status | Dibutuhkan sebelum |
 | --- | --- | --- | --- |
 | D-01 | n8n Community Edition self-host, bukan n8n Cloud | Dikunci (15 Des 2026) | — |
-| D-02 | VPS di data center Indonesia | Dikunci (15 Des 2026) | — |
+| D-02 | VPS di data center Malaysia (Hostinger). Diubah 27 Des 2026 dari “Indonesia” atas keputusan pemilik (D-65) | Dikunci (15 Des 2026) | — |
 | D-03 | Staging dan produksi berada di **VPS yang sama** sebagai project Docker terpisah (database, volume, rahasia, dan subdomain sendiri). Dievaluasi ulang saat integrasi go-live Februari 2027. Menggantikan rencana dua VPS | Dikunci (24 Des 2026) | — |
 | A-01 | Satu VPS Hostinger baru khusus integrasi: 2 vCPU, 8 GB RAM, 100 GB NVMe. Tidak dipakai bersama aplikasi lain | Dikunci (24 Des 2026) | — |
 | A-02 | VPS kosong: Ubuntu 26.04 LTS polos tanpa template Hostinger (dukungan standar sampai April 2031). Docker dan seluruh stack dipasang dari repo | Dikunci (24 Des 2026) | — |
 | A-03 | Domain `n8n.trilogikaedutama.id` (produksi) dan `n8n-staging.trilogikaedutama.id` (staging), keduanya mengarah ke IP VPS yang sama | Dikonfirmasi pemilik (24 Des 2026) | F0-2 |
-| A-04 | Repo `n8n-TE` **tetap public atas keputusan pemilik (24 Des 2026); aturan tambahan ada di revisi v1.1** | Asumsi | F0-1 |
-| A-05 | Autentikasi event masuk memakai skema `FMS1-HMAC-SHA256` milik Finance, dengan header dan string kanonik yang sama, supaya Web utama bisa memakai ulang klien FMS-nya (sejalan dengan K3) | Asumsi | F0-6 |
-| A-06 | Alert dikirim ke grup Telegram “Integrasi Trilogika” | Asumsi | F0-7 |
-| A-07 | Backup terenkripsi disalin ke Google Drive kantor lewat `rclone`, sama seperti tujuan backup Finance (keputusan Finance #141) | Asumsi | F0-8 |
+| A-04 | Repo `n8n-TE` **tetap public atas keputusan pemilik (24 Des 2026); aturan tambahan ada di revisi v1.1** | Dikonfirmasi pemilik (27 Des 2026) | F0-1 |
+| A-05 | Autentikasi event masuk memakai skema `FMS1-HMAC-SHA256` milik Finance, dengan header dan string kanonik yang sama, supaya Web utama bisa memakai ulang klien FMS-nya (sejalan dengan K3) | Dikonfirmasi pemilik (27 Des 2026) | F0-6 |
+| A-06 | Alert dikirim ke grup Telegram “Integrasi Trilogika” | Dikonfirmasi pemilik (27 Des 2026) | F0-7 |
+| A-07 | Backup terenkripsi disalin ke Google Drive kantor lewat `rclone`, sama seperti tujuan backup Finance (keputusan Finance #141) | Dikonfirmasi pemilik (27 Des 2026) | F0-8 |
 | A-08 | Sesi AI tidak diberi akses SSH ke server. Semua langkah di server dijalankan pemilik/admin dari runbook yang disiapkan developer | Dikonfirmasi pemilik (24 Des 2026) | F0-2 |
 
 ## Keputusan revisi v1.1 (D-04 sampai D-20)
@@ -235,11 +235,31 @@ instruksi revisi v1.8, termasuk butir (c) D-51 di atas yang kini bertenggat send
 | Sebelum pengirim pertama | Batas amplop 256 KB ditegakkan | D-57 |
 | Sebelum pengirim pertama dari Web utama | Klien FMS di Web utama menerima awalan key ID `intk_` (rencana B1) | D-53 |
 | Sebelum konsumen pertama dengan data asli | Tinjau konsistensi waktu dump kedua database | D-61 |
+| Sebelum konsumen pertama dengan data asli | Pemberitahuan privasi dan persetujuan di form pendaftaran menyebut bahwa data dapat diproses dan disimpan di luar Indonesia (VPS Malaysia, Google Drive). Teksnya diperiksa pihak yang paham UU PDP | D-65, D-67 |
 | Sebelum go-live fase B | Journal yang memuat IP dibatasi umurnya 90 hari | D-58 |
 | Sebelum go-live fase B | Evaluasi ulang staging dan produksi di satu VPS: tetap satu VPS dengan batas resource, atau staging dipindah ke VPS terpisah, berdasarkan pemakaian RAM dan CPU selama Fase 0 | D-03 |
 
 Temuan audit F0-7 m-1 (alert saat disk penuh) ditangani sesuai D-20 di paket F0-9, atas
 permintaan pemilik, supaya PR F0-8 tidak melebar.
+
+## Keputusan revisi v1.9 (D-64)
+
+Cara resmi server mengunggah backup, 27 Des 2026. Disalin dari instruksi revisi v1.9.
+
+| Kode | Pertanyaan | Keputusan |
+| --- | --- | --- |
+| D-64 | PR #17: service account sebagai cara resmi server mengunggah backup? | **Disetujui**, sejalan dengan pendapat auditor. Service account Google di project khusus (hanya Google Drive API aktif) menjadi satu-satunya identitas server untuk `rclone`, dengan peran **Contributor** di Shared drive backup, tanpa peran lain. File kunci JSON disimpan di server dengan mode 600 milik root, dan salinannya di password manager kantor. Kunci dirotasi setahun sekali, atau segera saat ada staf teknis yang keluar. Retensi tetap dijalankan dari luar server oleh akun berperan Content manager (D-17). Tidak menambah biaya lisensi Workspace |
+
+## Keputusan revisi v1.10 (D-65 sampai D-67)
+
+Lokasi VPS, URL heartbeat, dan data lintas negara, 27 Des 2026. Disalin dari instruksi revisi v1.10.
+
+| Kode | Hal | Keputusan |
+| --- | --- | --- |
+| D-65 | Temuan auditor: menurut hPanel, VPS berada di data center Malaysia, tidak sesuai D-02 | **Tetap di Malaysia** (opsi A), keputusan pemilik 27 Des 2026. D-02 diubah. Alasan: F0-1 sampai F0-8 sudah terpasang dan lolos audit di server ini, latensi regional rendah, dan pemindahan tidak memberi manfaat bisnis yang sepadan. Tidak ada pemindahan server. F0-9 tetap berjalan |
+| D-66 | URL heartbeat backup sempat terlihat di tangkapan layar | Tidak diganti, keputusan pemilik 27 Des 2026. Risiko yang diterima: orang yang tahu URL itu bisa mengirim heartbeat palsu dan menutupi backup yang gagal. Alert kegagalan dari `backup.sh` sendiri tetap berjalan sebagai pengaman kedua |
+
+**D-67 (27 Des 2026):** data peserta nantinya diproses di VPS Malaysia dan backup-nya disimpan di Google Drive. Karena itu, sebelum konsumen pertama dengan data asli, pemberitahuan privasi dan persetujuan di form pendaftaran wajib menyebut bahwa data dapat diproses dan disimpan di luar Indonesia, dan teksnya diperiksa pihak yang paham UU PDP. Butir ini masuk daftar syarat fase B.
 
 ## Keputusan pemilik di luar tabel
 
@@ -761,4 +781,49 @@ Usulan developer, disetujui perencana lewat D-59.
 | Batas tunggu container pemulihan; n8n harus tetap hidup | 600 detik; 30 detik | `restore.sh` |
 | CPU dan RAM `restore-test` | Postgres 0,5 CPU dan 768 MB; n8n 0,75 CPU dan 1 GB | `docker-compose.restore.yml` |
 | `age` dan `rclone` | Paket Ubuntu 26.04 (`age` 1.2.1, `rclone` 1.60.1) | `harden.sh` |
+
+## Catatan developer F0-9
+
+### Cara promosi dijalankan
+
+- `import-workflows.sh prod` hanya jalan dari commit di garis utama `main` (commit merge,
+  bukan commit di dalam cabang PR), dengan `workflows/` tanpa perubahan lokal. Staging tidak disyaratkan begitu, supaya commit yang
+  sedang diaudit tetap bisa diuji di sana seperti paket-paket sebelumnya.
+- Impor memeriksa dulu bahwa kredensial yang dibutuhkan ada (n8n mencocokkan berdasarkan
+  nama), dan sesudahnya membuktikan hasilnya: isi di editor, versi yang di-Publish, versi yang
+  sungguh dijalankan n8n (tanpa pemicu gagal atau antrean tertunda), ID kredensial, dan
+  webhook terdaftar. n8n mencatat Publish sebelum menerapkannya, jadi catatan saja tidak
+  cukup. Webhook tidak dipanggil: router
+  bermode `off` menjawab 503, dan memanggil webhook produksi bisa menjalankan workflow.
+- Hanya workflow yang berbeda yang diimpor. Di n8n 3.7.6 impor mematikan setiap workflow
+  yang diimpor, juga yang isinya sama. Satu instance hanya menjalankan satu impor pada satu waktu. Kalau impor gagal, skrip menyalakan lagi **versi yang
+  tadi berjalan**, bukan draf editor. Selama bagian itu `Ctrl+C` dan SSH putus diabaikan.
+- `binaryMode: separate` yang ditambahkan editor saat menyimpan tidak dianggap perubahan.
+  Data tersemat (`pinData`) di n8n dianggap drift.
+- Commit yang diimpor dicatat di `/var/lib/integrasi/workflows/`. Pemeriksa drift
+  menyebutnya, supaya "belum diimpor" terbedakan dari "diubah di produksi".
+- Drift dan ekspor membaca database n8n (`workflow_entity` dan `workflow_history`), karena
+  harus melihat isi editor **dan** versi yang berjalan sekaligus. Kalau versi n8n diganti,
+  `deploy.sh periksa` di staging lebih dulu akan menunjukkan kalau bentuknya berubah.
+- Pemeriksa drift hanya `git fetch` (repo public, tanpa deploy key). Server tidak pernah
+  push.
+- Impor tidak menghapus workflow. Workflow yang diarsipkan dan tidak ada di repo diabaikan
+  pemeriksa drift.
+- Ekspor menahan workflow yang isi editornya belum di-Publish (belum diuji), dan yang tampak
+  memuat token, kunci (termasuk Google, GitHub, `sk-`, Meta), rahasia API, API key yang
+  diketik langsung, password di URL, header Basic, URL heartbeat, NIK, key ID, chat ID dan
+  user ID Telegram, email, nomor HP, atau alamat IP publik (IPv4 dan IPv6). Ia tidak
+  mengenali nama orang: diff PR tetap dibaca.
+- Temuan F0-7 m-1: isi pesan alert tidak lagi lewat berkas sementara. Selama disk tidak
+  bisa ditulis, catatan monitor dan antrean blokir disimpan di `/run` (memori), lalu
+  dikembalikan ke disk.
+
+### Angka dan pilihan F0-9 yang belum ditetapkan instruksi
+
+| Hal | Nilai |
+| --- | --- |
+| Jam pemeriksa drift | 06.30 WIB (sebelum ringkasan 07.00) |
+| Batas tunggu pembuktian hasil impor | 180 detik |
+| Batas waktu `git fetch` | 60 detik |
+| Kode alert di grup | `[DRIFT]` |
 

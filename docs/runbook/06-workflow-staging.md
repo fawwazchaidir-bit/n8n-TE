@@ -89,29 +89,24 @@ Kalau tidak ada yang diketik, perintah itu tidak menyimpan apa pun.
 
 ## 4. Pasang workflow di staging
 
-```bash
-dc exec -T -u root n8n rm -rf /tmp/wf && dc exec -T n8n mkdir /tmp/wf && tar -C /opt/n8n-TE/workflows --exclude=manifest.json -cf - . | dc exec -T n8n tar -xf - -C /tmp/wf
-```
+Skrip impor memeriksa kredensial, mengimpor, mengaktifkan sesuai `manifest.json`, lalu
+membuktikan hasilnya (alurnya di [runbook 04](04-promosi-workflow.md)). Skrip ini ada sejak
+F0-9: kalau server masih di commit yang lebih lama, ambil dulu commit `main` terbaru (runbook
+04 bagian 2).
 
 ```bash
-dc exec -T n8n n8n import:workflow --separate --input=/tmp/wf
+sudo bash /opt/n8n-TE/infra/scripts/import-workflows.sh staging
 ```
 
-Aktifkan sesuai urutan `manifest.json` (yang dipanggil lebih dulu). Butuh beberapa menit:
-
-```bash
-for id in $(grep -o '"id": "[^"]*"' /opt/n8n-TE/workflows/manifest.json | cut -d'"' -f4); do dc exec -T n8n n8n publish:workflow --id="$id" </dev/null || { echo "GAGAL di $id"; break; }; done
-```
-
-Tunggu 30 detik, lalu periksa. Hasil yang benar: `17` dan `6`.
+Baris terakhir harus `Selesai: staging sama dengan workflows/ ...`. Lalu periksa jumlahnya.
+Hasil yang benar: `17` dan `6`.
 
 ```bash
 dc exec -T postgres psql -U postgres -d n8n -X -At -c 'select count(*) from workflow_entity where active' -c 'select count(*) from webhook_entity'
 ```
 
-**Mengimpor ulang** (setiap ada perubahan workflow) mematikan semua yang diimpor, jadi
-ulangi seluruh langkah 4. Kalau `publish` menolak dengan pesan soal kredensial, buat
-kredensialnya (langkah 3), lalu **impor ulang** sebelum publish lagi.
+**Mengimpor ulang** (setiap ada perubahan workflow): jalankan perintah yang sama. Hanya yang
+berubah yang diimpor. Kalau `GAGAL`, lihat runbook 04 bagian 3.
 
 ## 5. Buat klien uji
 
@@ -240,7 +235,7 @@ tetapi berkasnya tidak ada` untuk 0003 dan 0004; itu yang diharapkan.
 
 | Gejala | Periksa |
 | --- | --- |
-| `publish` menolak: kredensial tidak ada | Nama kredensial harus persis. Buat, lalu impor ulang |
+| Impor menolak: `Buat dulu di editor ...` | Nama kredensial harus persis. Buat, lalu jalankan impor lagi |
 | Router menjawab 500 | Editor, tab **Executions** workflow router. Biasanya password `integ_app` salah. Galat router sebelum tanda tangan terbukti memang tidak memicu alert (D-14) |
 | Alert `event gagal disimpan` | Integration DB menolak penyimpanan; sebabnya ada di alert. Pengirim dijawab 500 dan mengirim ulang |
 | Alert tidak masuk | `alert.telegram_chat_id` terisi? Bot masih anggota grup? Lihat eksekusi `00-error-handler` |

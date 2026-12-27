@@ -3,7 +3,10 @@
 Satu berkas JSON per workflow, nama berkas = kode workflow = ID workflow di n8n.
 Status aktif per environment ada di [`manifest.json`](manifest.json) (D-44, D-49).
 
-- Di F0-6 workflow hanya dipasang di **staging** (D-50). Produksi menyusul di F0-9.
+- Repo ini satu-satunya sumber workflow. Produksi tidak pernah diedit langsung: ubah di
+  editor staging, tarik dengan `export-workflows.sh`, lewat PR, lalu impor dengan
+  `import-workflows.sh` ([runbook 04](../docs/runbook/04-promosi-workflow.md)).
+- Produksi diperiksa tiap hari terhadap `main`; kalau berbeda, muncul alert drift.
 - `config.mode` hanya untuk router dan konsumen. Workflow sistem selalu aktif (D-44).
 - Pustaka (`lib-*`) tidak punya pemicu sendiri dan tidak punya mode: dimatikan bersama
   pemanggilnya.
@@ -16,11 +19,37 @@ Status aktif per environment ada di [`manifest.json`](manifest.json) (D-44, D-49
 | `integ_app (Integration DB)` | Postgres | Semua workflow yang menyentuh Integration DB |
 | `Telegram Integrasi` | Telegram API | `00-error-handler` |
 
+### Kredensial per workflow
+
+Yang tidak memakai kredensial sendiri (router) tetap butuh kredensial milik pustaka yang
+dipanggilnya.
+
+| Workflow | Kredensial yang dibutuhkan |
+| --- | --- |
+| `00-daily-summary` | `integ_app (Integration DB)` |
+| `00-dispatcher` | `integ_app (Integration DB)` |
+| `00-error-handler` | `integ_app (Integration DB)`, `Telegram Integrasi` |
+| `00-housekeeping` | `integ_app (Integration DB)` |
+| `00-retry-failed` | `integ_app (Integration DB)` |
+| `00-router-finance` | Tidak ada |
+| `00-router-lms` | Tidak ada |
+| `00-router-portal` | Tidak ada |
+| `00-router-teone` | Tidak ada |
+| `00-router-test` | Tidak ada |
+| `00-router-web` | Tidak ada |
+| `99-template-consumer` | `integ_app (Integration DB)` |
+| `lib-build-envelope` | Tidak ada |
+| `lib-fms1-sign` | Tidak ada |
+| `lib-fms1-verify` | `integ_app (Integration DB)` |
+| `lib-normalize-phone` | Tidak ada |
+| `lib-router` | `integ_app (Integration DB)` |
+
 Chat ID grup Telegram disimpan di tabel `config` (`alert.telegram_chat_id`), bukan di
 workflow.
 
 `Telegram Integrasi` dibuat di kedua instance (D-48: staging sejak F0-6, produksi di
-F0-7). Produksi baru memakainya setelah workflow dipasang di F0-9.
+F0-7). Produksi memakainya setelah
+workflow diimpor di F0-9.
 
 Alert dari server (container, disk, RAM, sertifikat, database, fail2ban) **tidak** lewat
 n8n dan tidak memakai kredensial ini: lihat [runbook 05](../docs/runbook/05-insiden.md).

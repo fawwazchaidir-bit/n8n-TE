@@ -13,9 +13,10 @@ IP (server, admin, atau yang diblokir).
 | `00-error-handler`, `00-daily-summary` | n8n | Galat workflow, event yang gagal, ringkasan harian |
 | `infra/scripts/monitor.sh` | cron server, tiap 5 menit | Disk, RAM, container, sertifikat, database, alert n8n yang gagal terkirim, galat router |
 | `infra/scripts/alert-blokir.sh` | fail2ban | Setiap alamat IP yang diblokir |
+| `infra/scripts/cek-drift.sh` | cron server, 06.30 WIB | Workflow produksi berbeda dari `main` |
 | Pemantau uptime eksternal | layanan di luar server | Server atau n8n tidak bisa dijangkau sama sekali (D-18) |
 
-Tiga yang pertama mengirim ke grup Telegram "Integrasi Trilogika". `monitor.sh` berjalan di
+Empat yang pertama mengirim ke grup Telegram "Integrasi Trilogika". `monitor.sh` berjalan di
 luar n8n, jadi tetap memberi tahu saat n8n mati. Kalau seluruh server mati, hanya pemantau
 eksternal yang bisa memberi tahu.
 
@@ -263,6 +264,11 @@ read -rp 'Alamat IP: ' IP && sudo fail2ban-client set integrasi-web unbanip "$IP
 
 Arti tiap pesan dan langkahnya ada di [runbook 03](03-backup-restore.md) bagian 8. Selama
 belum berhasil lagi, ringkasan harian menyebut kapan backup terakhir.
+
+### [DRIFT] Workflow produksi berbeda dari main
+
+Langkahnya ada di [runbook 04](04-promosi-workflow.md), bagian "Alert drift". Ini pengingat
+harian: berhenti sendiri begitu produksi sama lagi dengan `main`.
 
 ### [DOCKER] Docker tidak menjawab
 

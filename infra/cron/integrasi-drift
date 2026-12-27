@@ -1,0 +1,4 @@
+# Pemeriksa drift workflow produksi (F0-9), 06.30 WIB (zona waktu server Asia/Jakarta).
+# Dipasang oleh "infra/scripts/import-workflows.sh prod". Keluarannya: journalctl -t integrasi-drift
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+30 6 * * * root bash /usr/local/sbin/integrasi-drift 2>&1 | logger -t integrasi-drift
