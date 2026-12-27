@@ -10,7 +10,7 @@ dibaca dari stdin (hasil kueri di lib-workflows.sh), tidak pernah lewat berkas.
                                                    id berkas perlu_impor harus_aktif
                                                    sekarang_aktif diarsipkan (ya/tidak)
   kredensial <folder_workflows>                    "jenis<TAB>nama" yang dibutuhkan
-  webhook <folder_workflows> <env>                 "metode<TAB>jalur" webhook di workflow aktif
+  webhook <folder_workflows> <env>                 "id<TAB>metode<TAB>jalur" webhook yang harus terdaftar
 
 Kode keluar: 0 beres, 1 ada selisih, 3 ada yang ditahan, 2 galat.
 """
@@ -243,22 +243,24 @@ def rencana(folder, env):
 
 
 def semua_node(folder, env=None):
+    """(id workflow, node) menurut manifest; dengan env hanya workflow yang aktif."""
     for m in manifest(folder):
         if env is None or m["aktif"][env]:
-            yield from baca_json(os.path.join(folder, m["berkas"]))["nodes"]
+            for node in baca_json(os.path.join(folder, m["berkas"]))["nodes"]:
+                yield m["id"], node
 
 
 def kredensial(folder):
-    butuh = {(jenis, k["name"]) for n in semua_node(folder) for jenis, k in (n.get("credentials") or {}).items()}
+    butuh = {(jenis, k["name"]) for _, n in semua_node(folder) for jenis, k in (n.get("credentials") or {}).items()}
     for jenis, nama in sorted(butuh):
         print(f"{jenis}\t{nama}")
     return 0
 
 
 def webhook(folder, env):
-    for n in semua_node(folder, env):
+    for wid, n in semua_node(folder, env):
         if n["type"] == "n8n-nodes-base.webhook" and not n.get("disabled"):
-            print(f"{n['parameters'].get('httpMethod', 'GET')}\t{n['parameters']['path']}")
+            print(f"{wid}\t{n['parameters'].get('httpMethod', 'GET')}\t{n['parameters']['path']}")
     return 0
 
 

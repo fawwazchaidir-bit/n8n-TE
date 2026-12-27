@@ -201,6 +201,7 @@ case $1 in
     case \${@: -1} in
       *"from workflow_entity w"*) cat "$D/instance.json" ;;
       *"max(id)"*) echo 7 ;;
+      *"from webhook_entity"*) cat "$D/webhook-terdaftar" ;;
       *"'pending', 'in_progress'"*) cat "$D/antre" 2>/dev/null || echo 0 ;;
       *"'failed', 'partial_success'"*) cat "$D/antre-gagal" 2>/dev/null || true ;;
       *credentials_entity*) if [[ -e $D/tanpa-kredensial ]]; then echo 0; else echo 1; fi ;;
@@ -211,9 +212,6 @@ esac
 
 const CURL = `#!/usr/bin/env bash
 D=\${TIRUAN:?}
-case " $* " in
-  *http://127.0.0.1:*) echo "\${@: -1}" >>"$D/webhook"; cat "$D/kode-webhook" 2>/dev/null || printf 401; exit 0 ;;
-esac
 teks=
 while (($#)); do
   case $1 in
@@ -235,6 +233,8 @@ function server(t) {
   }
   writeFileSync(join(d, 'telegram.env'), `TELEGRAM_BOT_TOKEN=${TOKEN}\nTELEGRAM_CHAT_ID=-1000000000000\n`, { mode: 0o600 });
   writeFileSync(join(d, 'instance.json'), instance());
+  writeFileSync(join(d, 'webhook-terdaftar'), ['web', 'lms', 'teone', 'finance', 'portal', 'test']
+    .map((s) => `00-router-${s}\tPOST\tin/${s}\n`).join(''));
   const repo = join(d, 'repo');
   cpSync(join(AKAR, 'infra'), join(repo, 'infra'), { recursive: true });
   cpSync(FOLDER, join(repo, 'workflows'), { recursive: true });
@@ -298,8 +298,6 @@ test('impor staging: berkas manifest saja, publish sesuai urutan, commit dicatat
   assert.match(s.isi('perintah'), /^n8n n8n import:workflow --separate --input=\/tmp\/wf$/m);
   assert.deepEqual(urutan(s), MANIFEST.map((w) => ['publish:workflow', w.id]));
   assert.equal(s.isi('catatan/staging.commit').trim(), s.git('rev-parse', 'HEAD'));
-  assert.equal(s.isi('webhook').trim().split('\n').length, 6);
-  assert.match(s.isi('webhook'), /:5679\/webhook\/in\/test$/m);
   assert.equal(existsSync(join(s.d, 'cron-drift')), false);
   assert.deepEqual(s.pesan(), []);
 });
@@ -366,7 +364,6 @@ test('impor produksi: memasang pemeriksa drift', (t) => {
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.equal(s.isi('cron-drift'), readFileSync(join(AKAR, 'infra/cron/integrasi-drift'), 'utf8'));
   assert.equal(readlinkSync(join(s.d, 'tautan-drift')), join(s.repo, 'infra/scripts/cek-drift.sh'));
-  assert.match(s.isi('webhook'), /:5678\/webhook\/in\/test$/m);
 });
 
 test('impor ditolak tanpa mengubah apa pun: perubahan lokal, commit di luar main, kredensial kurang', (t) => {
@@ -409,11 +406,12 @@ test('impor gagal dengan jelas kalau publish ditolak, hasilnya berbeda, atau web
   rmSync(join(s.d, 'sesudah-impor.json'));
   writeFileSync(join(s.d, 'instance.json'), instance());
 
-  writeFileSync(join(s.d, 'kode-webhook'), '404');
+  const terdaftar = s.isi('webhook-terdaftar');
+  writeFileSync(join(s.d, 'webhook-terdaftar'), terdaftar.replace(/^00-router-test.*\n/m, ''));
   r = s.jalan('import-workflows.sh', 'staging');
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /webhook in\/test: jawaban 404/);
-  rmSync(join(s.d, 'kode-webhook'));
+  assert.match(r.stderr, /webhook POST in\/test \(00-router-test\) belum terdaftar/);
+  writeFileSync(join(s.d, 'webhook-terdaftar'), terdaftar);
 
   writeFileSync(join(s.d, 'instance.json'), instance((peta) => geser(peta['00-router-test'])));
   r = s.jalan('import-workflows.sh', 'staging');

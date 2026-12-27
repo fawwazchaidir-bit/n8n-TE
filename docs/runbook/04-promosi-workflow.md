@@ -68,11 +68,11 @@ pemeriksa drift harian. Lalu periksa:
 sudo bash /opt/n8n-TE/infra/scripts/deploy.sh periksa
 ```
 
-Dari komputer kamu, router produksi harus menjawab `401` (permintaan tanpa tanda tangan
-ditolak, artinya router sudah hidup):
+Dari komputer kamu, router produksi harus menjawab `503`. Itu artinya router terpasang tetapi
+bermode `off`, yang memang bawaan produksi (`404` berarti belum terdaftar):
 
 ```bat
-curl.exe -s -o NUL -w "%{http_code}" -X POST https://n8n.trilogikaedutama.id/webhook/in/test
+curl.exe -s -w " %{http_code}" -X POST https://n8n.trilogikaedutama.id/webhook/in/test
 ```
 
 ## 5. Tag rilis
@@ -168,7 +168,7 @@ Lewat PR: hapus berkasnya, barisnya di `manifest.json`, dan di `workflows/README
 Tempel tanpa data rahasia:
 
 1. Baris terakhir impor staging, lalu ringkasan 07.00 yang sudah memuat baris backup.
-2. Baris terakhir impor produksi, jawaban `401` dari router produksi, dan bagian
+2. Baris terakhir impor produksi, jawaban `503` dari router produksi, dan bagian
    `12. Paket F0-9` dari `periksa`.
 3. Uji drift: di editor **produksi**, buka `00-router-test`, ubah sedikit catatan node
    `Webhook` (tab **Settings → Notes**), simpan. Jalankan `cek-drift.sh` (tanpa `--cetak`),

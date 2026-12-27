@@ -146,16 +146,17 @@ done <<<"$rencana"
 
 # --- Buktikan hasilnya --------------------------------------------------------------
 
-port=$(sed -n 's/^EDITOR_PORT=//p' "$INFRA/instance/$instance.conf")
-
-# Webhook yang belum terdaftar di n8n yang sedang berjalan menjawab 404.
+# Dibaca dari daftar webhook milik n8n sendiri. Webhook produksi tidak dipanggil: permintaan
+# uji bisa menjalankan workflow.
 webhook_belum() {
-  local metode jalur kode
-  while IFS=$'\t' read -r metode jalur; do
+  local ada id metode jalur
+  ada=$(sql n8n "select \"workflowId\" || chr(9) || method || chr(9) || \"webhookPath\" from webhook_entity") || {
+    printf 'daftar webhook n8n tidak terbaca\n'
+    return
+  }
+  while IFS=$'\t' read -r id metode jalur; do
     [[ -n $jalur ]] || continue
-    kode=$(curl -s -o /dev/null --max-time 15 -w '%{http_code}' -X "$metode" \
-      "http://127.0.0.1:$port/webhook/$jalur" </dev/null) || kode=000
-    [[ $kode != 000 && $kode != 404 && $kode != 5?? ]] || printf 'webhook %s: jawaban %s\n' "$jalur" "$kode"
+    grep -qxF "$id"$'\t'"$metode"$'\t'"$jalur" <<<"$ada" || printf 'webhook %s %s (%s) belum terdaftar\n' "$metode" "$jalur" "$id"
   done <<<"$webhook"
 }
 
