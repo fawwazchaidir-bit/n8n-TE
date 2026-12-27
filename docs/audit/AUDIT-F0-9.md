@@ -1,25 +1,46 @@
 # AUDIT F0-9: Versi dan promosi workflow
 
 - PR: [fawwazchaidir-bit/n8n-TE#18](https://github.com/fawwazchaidir-bit/n8n-TE/pull/18)
-- Commit yang diaudit: `b2daa40db25a767d6a2915424e8ad8a24590d19d`
+- Commit yang diaudit: `b2daa40db25a767d6a2915424e8ad8a24590d19d`, diaudit ulang di
+  `589a533c928b5f38cb1dd85c8948321c5af18885`
 - Tanggal: 27 Des 2026 (WIB)
 - Acuan: instruksi Fase 0 revisi v1.10, paket F0-9, termasuk D-26, D-44, D-49, D-50, dan
   D-64 sampai D-67
 
 ## Kesimpulan
 
-**Layak merge dengan catatan minor.** 0 Blocker, 0 Mayor, 4 Minor.
+**Layak merge.** 0 Blocker, 0 Mayor. Keempat Minor dari audit pertama selesai di `589a533`.
 
 Urutan paket ini berbeda dari paket sebelumnya. `import-workflows.sh prod` hanya menerima
 commit yang sudah ada di `main`, jadi bukti produksi baru bisa dibuat **sesudah** merge:
 
-1. Sebelum merge: jalankan `b2daa40` di VPS (`naik`), impor ke staging, lalu uji router.
+1. Sebelum merge: jalankan `589a533` di VPS (`naik`), impor ke staging, lalu uji router.
 2. Merge PR.
 3. Sesudah merge: pakai commit merge, impor ke produksi, uji alert drift, lalu beri tag
    `f0-v1`. Buktinya ditempel di PR yang sama.
 
 Paket F0-9 baru dianggap selesai sesudah langkah 3. Kesimpulan hanya berlaku untuk commit di
 atas.
+
+## Audit ulang `589a533`
+
+Selisih terhadap `b2daa40` hanya penyaring ekspor, dokumen, dan `.gitignore`. Skrip impor,
+drift, `deploy.sh`, dan isi workflow tidak berubah, jadi hasil uji server tiruan di bawah tetap
+berlaku dan tidak diulang.
+
+| Temuan | Hasil |
+| --- | --- |
+| m-1 penyaring ekspor | Selesai. Semua contoh yang tadinya lolos kini ditahan, termasuk `X-Api-Key` di isian header. Workflow repo sendiri tidak ikut tertahan |
+| m-2 runbook 04, 05, 06 | Selesai |
+| m-3 status A-04 sampai A-07 | Selesai |
+| m-4 berkas biner | Selesai. Berkas dihapus dan `__pycache__/` diabaikan Git |
+
+125 uji otomatis lolos, `shellcheck` dan gitleaks bersih, enam pemeriksaan CI hijau. Teks
+panjang yang sengaja dibuat rumit tetap disaring dalam waktu kurang dari satu detik.
+
+Batas yang tersisa dan dapat diterima: penyaring tidak mengenali NIK yang ditulis berspasi,
+kode acak 32 karakter tanpa nama isian, dan nama orang. Berkas ekspor tetap dibaca sebelum
+diunggah.
 
 ## Pengujian auditor
 
@@ -60,7 +81,7 @@ atau hanya tersentuh oleh pembacaan status tadi.
 Salinan D-02 dan D-64 sampai D-67 sama dengan instruksi. Titipan runbook 03 (`-pq=false`,
 service account, penggantian kunci) sudah dikerjakan.
 
-## Temuan
+## Temuan audit pertama
 
 ### m-1. Penyaring ekspor meloloskan token layanan lain dan NIK
 
