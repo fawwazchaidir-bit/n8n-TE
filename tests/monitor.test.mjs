@@ -14,6 +14,7 @@ const TOKEN = '123456789:UJI_bukan_token_asli_000000000000000';
 
 const DOCKER = `#!/usr/bin/env bash
 D=\${TIRUAN:?}
+ulimit -S -f unlimited
 case "$1" in
   info) echo / ;;
   version) [[ ! -e $D/docker-mati ]] || exit 1; echo 29.10.2 ;;
@@ -72,26 +73,27 @@ esac
 // Mencatat pesan yang "terkirim" dan argumen curl; token hanya boleh datang lewat stdin.
 const CURL = `#!/usr/bin/env bash
 : "\${TIRUAN:?}"
-konfigurasi=$(cat)
+ulimit -S -f unlimited # catatan tiruan tetap bisa ditulis walau skripnya "kehabisan disk"
 printf '%s\\n' "$*" >>"$TIRUAN/argumen"
+teks=
 while (($#)); do
   case $1 in
-    -o) keluaran=$2; shift ;;
-    --data-urlencode) [[ $2 == text@* ]] && berkas=\${2#text@}; shift ;;
+    --config) konfigurasi=$(cat "$2"); shift ;;
+    --data-urlencode) [[ $2 == text@- ]] && teks=$(cat); shift ;;
   esac
   shift
 done
-if [[ -e $TIRUAN/telegram-mati ]]; then echo 'curl: (7) gagal (tiruan)' >&2; printf 000; exit 7; fi
+if [[ -e $TIRUAN/telegram-mati ]]; then printf 'curl: (7) gagal (tiruan)\\n\\n000'; exit 7; fi
 if [[ $konfigurasi != *"/bot$(cat "$TIRUAN/token")/sendMessage"* ]]; then
-  printf '{"ok":false,"description":"Unauthorized"}' >"$keluaran"; printf 401; exit 0
+  printf '{"ok":false,"description":"Unauthorized"}\\n401'; exit 0
 fi
 # Saat pesan blokir dikirim, catat apakah kunci putaran monitor masih dipegang.
-if grep -q FAIL2BAN "$berkas"; then
+if [[ $teks == *FAIL2BAN* ]]; then
   if flock -n "$TIRUAN/kunci" true; then echo bebas; else echo terkunci; fi >>"$TIRUAN/kunci-saat-blokir"
 fi
 n=$(ls "$TIRUAN/terkirim" | wc -l)
-cp "$berkas" "$TIRUAN/terkirim/$(printf '%03d' "$n")"
-printf 200
+printf '%s' "$teks" >"$TIRUAN/terkirim/$(printf '%03d' "$n")"
+printf '{"ok":true}\\n200'
 `;
 
 function lingkungan(t) {
@@ -116,7 +118,9 @@ function lingkungan(t) {
     // Menjalankan skrip dan mengembalikan pesan yang terkirim pada pemakaian ini.
     jalan(skrip, ...args) {
       const sebelum = readdirSync(join(d, 'terkirim')).length;
-      const h = spawnSync('bash', [join(SKRIP, skrip), ...args], {
+      // "tanpaTulis": tiap tulisan ke berkas gagal, seperti disk dan /tmp yang penuh.
+      const awalan = u.tanpaTulis ? "trap '' XFSZ; ulimit -S -f 0; " : '';
+      const h = spawnSync('bash', ['-c', `${awalan}exec bash "$0" "$@"`, join(SKRIP, skrip), ...args], {
         encoding: 'utf8',
         timeout: 60000,
         env: {
@@ -126,6 +130,7 @@ function lingkungan(t) {
           https_proxy: 'http://127.0.0.1:9',
           INTEGRASI_SECRETS: join(d, 'rahasia'),
           INTEGRASI_STATE: join(d, 'state'),
+          INTEGRASI_CADANGAN: join(d, 'memori'),
           INTEGRASI_LOCK: join(d, 'kunci'),
           INTEGRASI_MEMINFO: join(d, 'meminfo'),
           INTEGRASI_TELEGRAM_ENV: join(d, 'telegram.env'),
@@ -424,4 +429,60 @@ test('action fail2ban dan cron memanggil skrip lewat bash, dan skripnya tetap bi
   for (const nama of ['monitor.sh', 'alert-blokir.sh', 'kirim-telegram.sh']) {
     assert.ok(statSync(join(SKRIP, nama)).mode & 0o100, `${nama} tidak executable`);
   }
+});
+
+// ---- disk penuh (audit F0-7 m-1) ----
+
+test('disk penuh: catatan pindah ke memori, alert tidak diulang, lalu kembali ke disk', (t) => {
+  const u = lingkungan(t);
+  u.tulis('disk', '90');
+  assert.equal(u.monitor().pesan.length, 1);
+  // Disk "penuh": berkas uji tidak bisa ditulis di folder catatan.
+  mkdirSync(join(u.d, 'state/.uji'));
+  u.kontainer('staging-n8n', 'exited', 'unhealthy', 0, 1);
+  const h = u.monitor();
+  assert.match(h.semua, /staging\/n8n berhenti/);
+  assert.doesNotMatch(h.semua, /Disk/, 'catatan lama ikut dipindahkan');
+  assert.match(h.galat, /tidak bisa ditulis/);
+  assert.deepEqual(u.monitor().pesan, [], 'alert yang sama tidak terkirim tiap putaran');
+  assert.ok(existsSync(join(u.d, 'memori/terakhir')));
+
+  rmSync(join(u.d, 'state/.uji'), { recursive: true });
+  u.tulis('disk', '40');
+  u.kontainer('staging-n8n');
+  const pulih = u.monitor();
+  assert.match(pulih.semua, /PULIH: Disk \/ terpakai 40%/);
+  assert.match(pulih.semua, /staging\/n8n jalan dan sehat/);
+  assert.ok(!existsSync(join(u.d, 'memori')), 'catatan sudah kembali ke disk');
+  assert.deepEqual(u.monitor().pesan, []);
+});
+
+test('tidak ada berkas yang bisa ditulis: pesan tetap terisi, tanpa sisa berkas sementara', (t) => {
+  const u = lingkungan(t);
+  u.monitor(); // ada catatan yang harus disalin
+  u.tulis('disk', '90');
+  u.tanpaTulis = true;
+  const h = u.monitor();
+  assert.equal(h.pesan.length, 1, h.galat);
+  assert.match(h.pesan[0], /Disk \/ terpakai 90% .*\[DISK\]/);
+  for (const folder of ['state', 'memori']) {
+    const sisa = existsSync(join(u.d, folder)) ? readdirSync(join(u.d, folder)) : [];
+    assert.deepEqual(sisa.filter((f) => f.startsWith('.tulis')), [], folder);
+  }
+  assert.ok(!existsSync(join(u.d, 'memori')), 'salinan setengah jadi tidak dipakai');
+});
+
+test('disk penuh: blokir fail2ban tetap dikirim lewat antrean di memori', (t) => {
+  const u = lingkungan(t);
+  mkdirSync(join(u.d, 'state/.uji-blokir'));
+  const h = u.jalan('alert-blokir.sh', 'catat', 'sshd', '198.51.100.7');
+  assert.equal(h.kode, 0, h.galat);
+  assert.equal(h.pesan.length, 1);
+  assert.match(h.pesan[0], /jail sshd: 198\.51\.100\.x/);
+  assert.ok(existsSync(join(u.d, 'memori-blokir')));
+  rmSync(join(u.d, 'state/.uji-blokir'), { recursive: true });
+  // Sisa yang belum terkirim di memori ikut terkirim sesudah disk pulih.
+  writeFileSync(join(u.d, 'memori-blokir/blokir.antre'), '1800000000 sshd 203.0.113.x\n');
+  assert.match(u.jalan('alert-blokir.sh', 'kirim').semua, /203\.0\.113\.x/);
+  assert.deepEqual(u.jalan('alert-blokir.sh', 'kirim').pesan, []);
 });

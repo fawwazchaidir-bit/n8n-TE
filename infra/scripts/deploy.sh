@@ -724,9 +724,11 @@ uji_blokir() {
 
 # Cron benar-benar menjalankan monitor: putaran terakhir belum lewat 15 menit.
 monitor_baru() {
-  local terakhir=0
-  [[ -f $STATE_MONITOR/terakhir ]] || return 1
-  read -r terakhir <"$STATE_MONITOR/terakhir"
+  local terakhir=0 berkas=$STATE_MONITOR/terakhir
+  # Saat disk penuh, catatan monitor ada di memori.
+  [[ ! -f /run/integrasi-monitor/terakhir ]] || berkas=/run/integrasi-monitor/terakhir
+  [[ -f $berkas ]] || return 1
+  read -r terakhir <"$berkas"
   (($(date +%s) - terakhir <= 900))
 }
 

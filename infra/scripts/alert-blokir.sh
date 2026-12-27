@@ -15,10 +15,10 @@ set -uo pipefail
 umask 077
 export LC_ALL=C.UTF-8 TZ=Asia/Jakarta
 
-readonly STATE=${INTEGRASI_STATE:-/var/lib/integrasi/monitor}
+STATE=${INTEGRASI_STATE:-/var/lib/integrasi/monitor}
+# Antrean di memori, dipakai saat disk penuh supaya alert blokir tetap terkirim.
+readonly MEMORI=${INTEGRASI_CADANGAN:-/run/integrasi-monitor}-blokir
 readonly SAKLAR=${INTEGRASI_SECRETS:-/etc/integrasi}/alert-blokir.mati
-readonly ANTRE=$STATE/blokir.antre
-readonly DIKIRIM=$STATE/blokir.dikirim # sedang dikirim; tersisa bila pengiriman gagal
 readonly JEDA=${INTEGRASI_JEDA_BLOKIR:-60}
 readonly BARIS_MAKS=15
 readonly IP_UJI=192.0.2.1 # dipakai "deploy.sh periksa"; alamat khusus dokumentasi
@@ -84,6 +84,13 @@ kirim() {
   exec 8>"$STATE/blokir.kirim.lock" || return 1
   # Pengirim lain sedang jalan: ia yang mengambil catatan baru.
   flock -n 8 || return 0
+  # Sisa antrean dari masa disk penuh ikut dikirim begitu disk bisa ditulis lagi.
+  if [[ $STATE != "$MEMORI" && -d $MEMORI ]]; then
+    local f
+    for f in "$MEMORI/blokir.dikirim" "$MEMORI/blokir.antre"; do
+      [[ ! -s $f ]] || { cat "$f" >>"$DIKIRIM" && rm -f "$f"; }
+    done
+  fi
   while [[ -s $ANTRE || -s $DIKIRIM ]]; do
     terakhir=0
     [[ ! -f $STATE/blokir.terakhir ]] || read -r terakhir <"$STATE/blokir.terakhir"
@@ -98,6 +105,14 @@ kirim() {
 }
 
 install -d -m 700 "$STATE" || exit 1
+if ! printf 'x\n' 2>/dev/null >"$STATE/.uji-blokir"; then
+  STATE=$MEMORI
+  install -d -m 700 "$STATE" || exit 1
+fi
+rm -f "$STATE/.uji-blokir" 2>/dev/null
+readonly STATE
+readonly ANTRE=$STATE/blokir.antre
+readonly DIKIRIM=$STATE/blokir.dikirim # sedang dikirim; tersisa bila pengiriman gagal
 # Selama dimatikan, tidak mencatat dan tidak mengirim.
 [[ ! -e $SAKLAR ]] || exit 0
 case ${1:-} in

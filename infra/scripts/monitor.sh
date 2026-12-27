@@ -31,6 +31,9 @@ SKRIP=$(readlink -f "${BASH_SOURCE[0]}")
 INFRA=$(dirname "$(dirname "$SKRIP")")
 RAHASIA=${INTEGRASI_SECRETS:-/etc/integrasi}
 STATE=${INTEGRASI_STATE:-/var/lib/integrasi/monitor}
+# Dipakai saat catatan tidak bisa ditulis (disk penuh): di memori, jadi alert tidak terkirim
+# ulang tiap putaran. Dikembalikan ke disk begitu bisa ditulis lagi.
+readonly CADANGAN=${INTEGRASI_CADANGAN:-/run/integrasi-monitor}
 readonly KUNCI=${INTEGRASI_LOCK:-/run/integrasi-monitor.lock}
 readonly MEMINFO=${INTEGRASI_MEMINFO:-/proc/meminfo}
 readonly DAFTAR=("edge caddy" "prod postgres" "prod n8n" "prod runners"
@@ -53,7 +56,54 @@ simpan() {
   local berkas=$1 sementara
   shift
   sementara=$(mktemp "$STATE/.tulis.XXXXXX") || return 1
-  printf '%s\n' "$@" >"$sementara" && mv -f "$sementara" "$berkas"
+  printf '%s\n' "$@" >"$sementara" && mv -f "$sementara" "$berkas" && return 0
+  rm -f "$sementara"
+  return 1
+}
+
+# Berkas catatan milik monitor.sh. Catatan blokir diurus alert-blokir.sh.
+salin_catatan() {
+  local f
+  for f in "$1"/k.* "$1"/r.* "$1"/ram "$1"/batas.* "$1"/kirim.* "$1"/terakhir; do
+    [[ ! -f $f ]] || cp "$f" "$2/" || return 1
+  done
+}
+
+hapus_catatan() {
+  rm -f "$1"/k.* "$1"/r.* "$1"/ram "$1"/batas.* "$1"/kirim.* "$1"/terakhir
+}
+
+bisa_ditulis() {
+  local uji="$1/.uji" hasil=1
+  printf 'x\n' 2>/dev/null >"$uji" && hasil=0
+  rm -f "$uji" 2>/dev/null
+  return $hasil
+}
+
+# Menentukan folder catatan untuk putaran ini.
+pilih_catatan() {
+  if bisa_ditulis "$STATE"; then
+    [[ -d $CADANGAN ]] || return 0
+    # Catatan di memori lebih baru daripada yang di disk.
+    if hapus_catatan "$STATE" && salin_catatan "$CADANGAN" "$STATE"; then
+      rm -rf "$CADANGAN"
+    else
+      STATE=$CADANGAN
+    fi
+    return 0
+  fi
+  catat "catatan di $STATE tidak bisa ditulis (disk penuh?), memakai $CADANGAN"
+  if [[ ! -d $CADANGAN ]]; then
+    # Disalin utuh dulu baru dipakai, supaya salinan yang setengah jadi tidak dipercaya.
+    rm -rf "$CADANGAN.baru"
+    if mkdir -p "$CADANGAN.baru" && salin_catatan "$STATE" "$CADANGAN.baru"; then
+      mv "$CADANGAN.baru" "$CADANGAN" || return 0
+    else
+      rm -rf "$CADANGAN.baru"
+      return 0
+    fi
+  fi
+  STATE=$CADANGAN
 }
 
 # tambah <label> <ALERT|PULIH> <baris>
@@ -489,11 +539,14 @@ main() {
   install -d -m 700 "$STATE" || return 1
   if ((CETAK || berubah)); then
     asli=$STATE
+    [[ ! -d $CADANGAN ]] || asli=$CADANGAN
     SEMENTARA=$(mktemp -d) || return 1
     trap 'rm -rf "$SEMENTARA"' EXIT
     STATE=$SEMENTARA
     # --cetak membaca catatan asli; uji ambang mulai dari catatan kosong.
     ((berubah)) || cp -a "$asli/." "$STATE/" || return 1
+  else
+    pilih_catatan
   fi
   ((berubah == 0)) || LABEL_UJI=" [UJI]"
   SEKARANG=$(date +%s)

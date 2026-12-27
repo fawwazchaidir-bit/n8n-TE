@@ -86,17 +86,18 @@ esac
 
 const CURL = `#!/usr/bin/env bash
 D=\${TIRUAN:?}
-konfigurasi=$(cat)
+konfigurasi= teks=
 while (($#)); do
   case $1 in
+    --config) konfigurasi=$(cat "$2"); shift ;;
     -o) keluaran=$2; shift ;;
-    --data-urlencode) [[ $2 == text@* ]] && berkas=\${2#text@}; shift ;;
+    --data-urlencode) [[ $2 == text@- ]] && teks=$(cat); shift ;;
   esac
   shift
 done
 if [[ $konfigurasi == *api.telegram.org* ]]; then
-  cp "$berkas" "$D/terkirim/$(printf '%03d' "$(ls "$D/terkirim" | wc -l)")"
-  printf 200
+  printf '%s' "$teks" >"$D/terkirim/$(printf '%03d' "$(ls "$D/terkirim" | wc -l)")"
+  printf '{"ok":true}\\n200'
   exit 0
 fi
 [[ ! -e $D/detak-gagal ]] || exit 22
