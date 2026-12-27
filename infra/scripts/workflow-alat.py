@@ -105,16 +105,25 @@ def urut_seperti(nilai, acuan):
     return nilai
 
 
+def isian_id(nama):
+    """chatId, chatIds, userIds, telegram_chat_id, dan sejenisnya."""
+    return str(nama).replace("_", "").lower().endswith(("chatid", "chatids", "userid", "userids"))
+
+
 def chat_id_literal(kamus):
-    """Isian chatId yang diketik langsung (bukan ekspresi): ID orang atau grup sungguhan."""
-    calon = [v for k, v in kamus.items() if str(k).replace("_", "").lower() == "chatid"]
-    if str(kamus.get("name", "")).replace("_", "").lower() == "chatid":
+    """ID chat atau pengguna Telegram yang diketik langsung: milik orang atau grup sungguhan."""
+    calon = [v for k, v in kamus.items() if isian_id(k)]
+    if isian_id(kamus.get("name", "")):
         calon.append(kamus.get("value"))
     for v in calon:
         if isinstance(v, dict):
             v = v.get("value")
-        if isinstance(v, (str, int)) and CHAT_ID.fullmatch(str(v).strip()):
-            yield str(v).strip()
+        if not isinstance(v, (str, int)):
+            continue
+        # "=123" adalah angka literal di mode Expression; Telegram Trigger memakai daftar koma.
+        for potongan in str(v).removeprefix("=").split(","):
+            if CHAT_ID.fullmatch(potongan.strip()):
+                yield potongan.strip()
 
 
 def temuan(nilai, di="workflow"):
@@ -186,11 +195,11 @@ def beda_isi(w, repo, kred):
 
 def keadaan_jalan(w):
     """Apakah n8n benar-benar menjalankan yang di-Publish, bukan cuma mencatatnya."""
-    if w.get("antrean") in ("pending", "in_progress"):
+    if w.get("antrean"):
         return "sedang diterapkan n8n"
     if w.get("terbit") is None:
         return "masih dijalankan n8n" if w.get("versiJalan") else None
-    if w.get("antrean") in ("failed", "partial_success") or w.get("pemicuGagal"):
+    if w.get("publishGagal") or w.get("pemicuGagal"):
         return "gagal dijalankan n8n"
     if w.get("versiJalan") != w.get("versiAktif"):
         return "belum dijalankan n8n"

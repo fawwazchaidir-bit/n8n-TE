@@ -19,12 +19,18 @@ readonly CRON_DRIFT=${INTEGRASI_CRON_DRIFT:-/etc/cron.d/integrasi-drift}
 readonly TAUTAN_DRIFT=${INTEGRASI_TAUTAN_DRIFT:-/usr/local/sbin/integrasi-drift}
 readonly BATAS_AKTIF=${INTEGRASI_BATAS_AKTIF:-180}
 readonly FOLDER=$REPO/workflows
+readonly KUNCI=${INTEGRASI_LOCK_IMPOR:-/run/lock/integrasi-impor}
 
 pilih_instance "${1:-}" || {
   printf 'Cara pakai: sudo bash %s <staging|prod>\n' "$0" >&2
   exit 2
 }
 wajib_root
+
+# Impor yang SSH-nya putus tetap berjalan; yang kedua harus menunggu, bukan menimpanya.
+exec 9>"$KUNCI-$instance.lock" || gagal "Berkas kunci $KUNCI-$instance.lock tidak bisa dibuat."
+flock -n 9 ||
+  gagal "Impor $instance sebelumnya masih berjalan. Tunggu beberapa menit, lalu ulangi perintah ini."
 
 # --- Sebelum mengubah apa pun -------------------------------------------------------
 

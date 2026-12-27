@@ -55,6 +55,7 @@ Kalau `GAGAL`:
 | --- | --- |
 | `Buat dulu di editor ...` | Buat kredensial dengan nama persis itu (bagian 1), ulangi |
 | `Diarsipkan di editor ...` | Di daftar workflow pakai filter **Show archived**, lalu **Unarchive**, ulangi |
+| `sebelumnya masih berjalan` | Impor yang lain (misalnya sebelum SSH putus) belum selesai. Tunggu beberapa menit, ulangi |
 | `Impor gagal` | Versi yang tadi berjalan sudah dinyalakan lagi. Kirim pesan galatnya ke sesi developer |
 | `belum sama dengan repo` atau `n8n gagal menjalankan` | Ulangi sekali. Kalau tetap, ambil log (perintah di bawah), lalu kirim bagian yang berisi galat |
 

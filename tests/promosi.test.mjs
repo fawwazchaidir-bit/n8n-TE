@@ -34,7 +34,7 @@ function instance(ubah = () => {}) {
     }
     return {
       id: f.id, name: f.name, nodes: f.nodes, connections: f.connections, settings: f.settings,
-      arsip: false, versiAktif: 'versi-1', versiJalan: 'versi-1', antrean: 'completed', pemicuGagal: false,
+      arsip: false, versiAktif: 'versi-1', versiJalan: 'versi-1', antrean: false, publishGagal: false, pemicuGagal: false,
       terbit: { nodes: structuredClone(f.nodes), connections: structuredClone(f.connections) },
     };
   });
@@ -89,9 +89,9 @@ test('banding: draf, versi berjalan, status, arsip, hilang, dan workflow luar re
 
 test('banding: yang sungguh dijalankan n8n ikut dinilai, bukan hanya yang tercatat', () => {
   const r = alat(['banding', FOLDER, 'production'], instance((peta) => {
-    peta['00-dispatcher'].antrean = 'partial_success';
+    peta['00-dispatcher'].publishGagal = true;
     peta['00-housekeeping'].pemicuGagal = true;
-    peta['00-retry-failed'].antrean = 'pending';
+    peta['00-retry-failed'].antrean = true;
     peta['00-router-web'].versiJalan = 'versi-0';
     Object.assign(matikan(peta['00-router-lms']), { versiJalan: 'versi-1' });
   }));
@@ -103,6 +103,14 @@ test('banding: yang sungguh dijalankan n8n ikut dinilai, bukan hanya yang tercat
     '00-router-lms: seharusnya aktif, masih dijalankan n8n',
     '00-router-web: belum dijalankan n8n',
   ]);
+});
+
+test('keadaan publish: riwayat antrean tidak dipakai, karena n8n menyimpan yang gagal lebih lama', () => {
+  const lib = readFileSync(join(AKAR, 'infra/scripts/lib-workflows.sh'), 'utf8');
+  const antrean = lib.slice(lib.indexOf("'antrean'"), lib.indexOf("'publishGagal'"));
+  assert.match(antrean, /o\.status in \('pending', 'in_progress'\)/);
+  assert.doesNotMatch(lib, /from workflow_publication_outbox[\s\S]{0,120}order by/);
+  assert.match(lib, /from workflow_publication_retry_state r[\s\S]{0,160}w\.\\"activeVersionId\\"/);
 });
 
 test('banding: ID kredensial yang sudah dihapus atau nama ganda dilaporkan', () => {
@@ -139,7 +147,7 @@ test('rencana: hanya yang berbeda yang perlu diimpor', () => {
     geser(peta['00-router-test']);
     matikan(peta['00-router-web']);
     peta['00-router-lms'].arsip = true;
-    peta['00-router-teone'].antrean = 'failed';
+    peta['00-router-teone'].publishGagal = true;
     for (const node of peta['00-daily-summary'].nodes) {
       for (const k of Object.values(node.credentials ?? {})) k.id = null;
     }
@@ -223,7 +231,10 @@ test('ekspor: rahasia dan data pribadi ditahan tanpa menampilkan nilainya', (t) 
   }
   // ID chat yang diketik di isian chatId, juga yang positif (ID orang).
   for (const parameter of [{ chatId: '123456789' }, { chatId: { __rl: true, value: '123456789' } },
-    { name: 'chat_id', value: 123456789 }]) {
+    { name: 'chat_id', value: 123456789 }, { chatId: '=123456789' },
+    // Telegram Trigger: "Restrict to Chat IDs" dan "Restrict to User IDs".
+    { additionalFields: { chatIds: '123456789' } }, { additionalFields: { userIds: '1,123456789' } },
+    { name: 'adminChatId', value: '123456789' }, { name: 'telegram_chat_id', value: '123456789' }]) {
     const r = alat(['ekspor', FOLDER, FOLDER, d], instance((peta) => {
       Object.assign(peta['00-router-test'].nodes[0].parameters, { isian: parameter });
       publikasi(peta['00-router-test']);
@@ -235,6 +246,7 @@ test('ekspor: rahasia dan data pribadi ditahan tanpa menampilkan nilainya', (t) 
   const bersihSaja = alat(['ekspor', FOLDER, FOLDER, d], instance((peta) => {
     Object.assign(peta['00-router-test'].nodes[0].parameters, {
       chatId: '={{ $json.chat_id }}', url: 'http://localhost:5678/x', teks: 'basic configuration, versi 2026-12-27',
+      additionalFields: { chatIds: '={{ $json.ids }}', userIds: '' }, userId: 'pemilik', chatIdField: 'message.chat.id',
     });
     publikasi(peta['00-router-test']);
   }));
@@ -357,6 +369,7 @@ function server(t) {
     INTEGRASI_TAUTAN_DRIFT: join(d, 'tautan-drift'),
     INTEGRASI_BATAS_AKTIF: '0',
     INTEGRASI_EKSPOR: join(d, 'home'),
+    INTEGRASI_LOCK_IMPOR: join(d, 'impor'),
     INTEGRASI_JEDA_KIRIM: '0',
   };
   const git = (...argumen) => {
@@ -468,7 +481,7 @@ test('impor ditolak kalau workflow diarsipkan', (t) => {
 
 test('mengulang impor sesudah n8n gagal menjalankan: di-Publish lagi, dan tidak pernah bilang Selesai', (t) => {
   const s = server(t);
-  writeFileSync(join(s.d, 'instance.json'), instance((peta) => { peta['00-dispatcher'].antrean = 'partial_success'; }));
+  writeFileSync(join(s.d, 'instance.json'), instance((peta) => { peta['00-dispatcher'].publishGagal = true; }));
   let r = s.jalan('import-workflows.sh', 'staging');
   assert.equal(r.status, 1, r.stdout);
   assert.deepEqual(urutan(s), [['publish:workflow', '00-dispatcher']]);
@@ -476,11 +489,24 @@ test('mengulang impor sesudah n8n gagal menjalankan: di-Publish lagi, dan tidak 
   assert.match(r.stderr, /n8n gagal menjalankan sebagian workflow/);
   assert.doesNotMatch(r.stdout, /Selesai/);
 
-  writeFileSync(join(s.d, 'instance.json'), instance((peta) => { peta['00-dispatcher'].antrean = 'pending'; }));
+  writeFileSync(join(s.d, 'instance.json'), instance((peta) => { peta['00-dispatcher'].antrean = true; }));
   r = s.jalan('import-workflows.sh', 'staging');
   assert.equal(r.status, 1, r.stdout);
   assert.match(r.stderr, /00-dispatcher: sedang diterapkan n8n/);
   assert.match(r.stderr, /belum sama dengan repo/);
+});
+
+test('impor: selama impor sebelumnya masih berjalan, yang kedua tidak menyentuh apa pun', (t) => {
+  const s = server(t);
+  const kunci = join(s.d, 'impor-staging.lock');
+  // Kunci dipegang di deskriptor 8 oleh shell induk selama skrip berjalan.
+  const tahan = `exec 8>"$1"; flock -n 8 || exit 9; : >"$1.siap"; bash "$2" staging`;
+  const r = spawnSync('bash', ['-c', tahan, 'x', kunci, join(s.repo, 'infra/scripts/import-workflows.sh')],
+    { env: s.env, encoding: 'utf8' });
+  assert.ok(existsSync(`${kunci}.siap`), r.stderr);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /Impor staging sebelumnya masih berjalan/);
+  assert.equal(s.isi('perintah'), '');
 });
 
 test('impor: kredensial yang dibuat ulang membuat workflow pemakainya diimpor lagi', (t) => {

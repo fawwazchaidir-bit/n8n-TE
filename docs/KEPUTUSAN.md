@@ -796,7 +796,7 @@ Usulan developer, disetujui perencana lewat D-59.
   cukup. Webhook tidak dipanggil: router
   bermode `off` menjawab 503, dan memanggil webhook produksi bisa menjalankan workflow.
 - Hanya workflow yang berbeda yang diimpor. Di n8n 3.7.6 impor mematikan setiap workflow
-  yang diimpor, juga yang isinya sama. Kalau impor gagal, skrip menyalakan lagi **versi yang
+  yang diimpor, juga yang isinya sama. Satu instance hanya menjalankan satu impor pada satu waktu. Kalau impor gagal, skrip menyalakan lagi **versi yang
   tadi berjalan**, bukan draf editor. Selama bagian itu `Ctrl+C` dan SSH putus diabaikan.
 - `binaryMode: separate` yang ditambahkan editor saat menyimpan tidak dianggap perubahan.
   Data tersemat (`pinData`) di n8n dianggap drift.
@@ -810,7 +810,7 @@ Usulan developer, disetujui perencana lewat D-59.
 - Impor tidak menghapus workflow. Workflow yang diarsipkan dan tidak ada di repo diabaikan
   pemeriksa drift.
 - Ekspor menahan workflow yang isi editornya belum di-Publish (belum diuji), dan yang tampak
-  memuat token, kunci, rahasia API, password di URL, header Basic, key ID, chat ID, email,
+  memuat token, kunci, rahasia API, password di URL, header Basic, key ID, chat ID dan user ID Telegram, email,
   nomor HP, atau alamat IP publik. Ia tidak mengenali nama orang: diff PR tetap dibaca.
 - Temuan F0-7 m-1: isi pesan alert tidak lagi lewat berkas sementara. Selama disk tidak
   bisa ditulis, catatan monitor dan antrean blokir disimpan di `/run` (memori), lalu

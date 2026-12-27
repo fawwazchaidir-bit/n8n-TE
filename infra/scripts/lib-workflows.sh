@@ -52,6 +52,9 @@ sql() {
 
 # Semua workflow di instance: isi di editor (draf), versi yang di-Publish (terbit), dan apa
 # yang benar-benar dijalankan n8n; ditambah ID dan nama kredensial (tanpa isinya).
+# Antrean publish hanya dipakai untuk yang masih diproses: riwayatnya menyesatkan, karena n8n
+# menghapus baris berhasil sesudah 1 jam tetapi menyimpan baris gagal 7 hari. Kegagalan
+# dibaca dari catatan ulang dan status pemicu, yang keduanya dibersihkan n8n saat berhasil.
 isi_instance() {
   sql n8n "select json_build_object(
     'workflow', coalesce((select json_agg(json_build_object(
@@ -60,8 +63,11 @@ isi_instance() {
         'versiAktif', w.\"activeVersionId\",
         'versiJalan', (select p.\"publishedVersionId\" from workflow_published_version p
                        where p.\"workflowId\" = w.id),
-        'antrean', (select o.status from workflow_publication_outbox o
-                    where o.\"workflowId\" = w.id order by o.id desc limit 1),
+        'antrean', exists(select 1 from workflow_publication_outbox o
+                          where o.\"workflowId\" = w.id and o.status in ('pending', 'in_progress')),
+        'publishGagal', exists(select 1 from workflow_publication_retry_state r
+                               where r.\"workflowId\" = w.id
+                                 and r.\"targetVersionId\" = w.\"activeVersionId\"),
         'pemicuGagal', exists(select 1 from workflow_publication_trigger_status t
                               where t.\"workflowId\" = w.id and t.status = 'failed'),
         'terbit', (select json_build_object('nodes', h.nodes, 'connections', h.connections)
