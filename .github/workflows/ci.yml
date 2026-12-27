@@ -112,6 +112,8 @@ jobs:
             periksa --env-file "infra/instance/${instance}.conf" -f infra/docker-compose.yml
           done
           periksa -f infra/docker-compose.edge.yml
+          [ ! -f infra/docker-compose.restore.yml ] ||
+            periksa --env-file infra/instance/prod.conf -f infra/docker-compose.restore.yml
           docker run --rm --network none -v "$PWD/infra/caddy:/etc/caddy:ro" \
             "$(docker compose -f infra/docker-compose.edge.yml config --images)" \
             caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile

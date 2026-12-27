@@ -199,9 +199,47 @@ ada di instruksi, revisi v1.7.
 
 | Kode | Keputusan |
 | --- | --- |
-| D-51 | **Sebelum workflow pertama yang memproses data asli** (konsumen pertama fase B, baik mode `shadow` maupun `live`): (a) penyaring alert menyamarkan semua isi dalam tanda kutip yang bukan nama tabel atau kolom, atau hanya mengirim kode galat (m-1); (b) klaim basi yang sudah melewati `retry.max_attempts` langsung dicatat `dead` dan memicu alert, supaya event yang terus membuat n8n mati tidak diulang tanpa batas (m-2); (c) angka di atas 2^53 ditolak dengan 422 (PR #12 no. 7) |
+| D-51 | **Sebelum workflow pertama yang memproses data asli** (konsumen pertama fase B, baik mode `shadow` maupun `live`): (a) penyaring alert menyamarkan semua isi dalam tanda kutip yang bukan nama tabel atau kolom, atau hanya mengirim kode galat (m-1); (b) klaim basi yang sudah melewati `retry.max_attempts` langsung dicatat `dead` dan memicu alert, supaya event yang terus membuat n8n mati tidak diulang tanpa batas (m-2); (c) angka di atas 2^53 ditolak dengan 422 (PR #12 no. 7), dengan tenggat sendiri: **sebelum pengirim pertama**, sama dengan D-57 dan daftar syarat fase B |
 | D-52 | **Sebelum go-live fase B:** pembatas permintaan (rate limit) terpasang, sekaligus menjawab D-14, D-40, dan m-3 (event sah sempat tertunda sekitar 100 detik saat banjir permintaan di staging) |
 | D-53 | Pertanyaan PR #12 no. 1–10 disahkan sesuai pendapat auditor: awalan `intk_` dipertahankan (penyesuaian Web utama masuk rencana B1); angka baru Fase 0 disetujui; dedup tanpa ID referensi untuk alert `GAGAL`; retry tidak berjalan di mode `shadow`; hak `UPDATE` per kolom di `event_inbox`; perubahan klaim D-12 disetujui; batas amplop 256 KB; tiga pemantauan tambahan masuk `monitor.sh` di F0-7 |
+
+## Keputusan revisi v1.8 (D-54 sampai D-63)
+
+Jawaban pertanyaan developer di PR #14 (F0-7) dan PR #15 (F0-8), 27 Des 2026. Disalin dari
+instruksi revisi v1.8, termasuk butir (c) D-51 di atas yang kini bertenggat sendiri.
+
+**PR #14 — F0-7 Alert & monitoring**
+
+| Kode | Pertanyaan | Keputusan |
+| --- | --- | --- |
+| D-54 | No. 1: angka baru | Disetujui semuanya |
+| D-55 | No. 2: IP disamarkan di alert | Cukup. Alamat lengkap hanya tersedia di server |
+| D-56 | No. 3: alert blokir SSH | Jalankan sesuai D-37 selama seminggu pertama. Kalau rata-rata alert blokir SSH lebih dari 10 per hari, blokir SSH dipindah ke ringkasan harian, sedangkan blokir di pintu web tetap dikirim langsung. Pemilik memutuskan berdasarkan hitungan minggu itu |
+| D-57 | No. 4: batas amplop 256 KB | Dikerjakan bersama penolakan angka di atas 2^53, sebelum pengirim pertama fase B |
+| D-58 | Temuan m-2: IP lengkap masuk journal | Masuk ke cakupan D-34: sebelum go-live fase B, journal yang memuat IP juga dibatasi umurnya 90 hari |
+
+**PR #15 — F0-8 Backup & restore**
+
+| Kode | Pertanyaan | Keputusan |
+| --- | --- | --- |
+| D-59 | No. 1: angka baru | Disetujui semuanya |
+| D-60 | No. 2: `config` di arsip volume (temuan m-3) | **Dikecualikan.** File itu memuat kunci enkripsi n8n, padahal kunci tersebut hanya boleh ada di server aktif dan di password manager. Restore memakai `N8N_ENCRYPTION_KEY` dari password manager, sesuai alur D-16 |
+| D-61 | No. 3: dump dua database tidak pada detik yang sama | Cukup untuk Fase 0. Ditinjau ulang sebelum konsumen pertama dengan data asli |
+| D-62 | No. 4: tanpa Shared drive | Diterima sebagai cadangan, dengan syarat backup mingguan Hostinger aktif dan terbukti. Karena pemilik sudah menyiapkan Shared drive, **Shared drive tetap dipakai** sebagai tujuan utama |
+| D-63 | No. 5: file menumpuk saat unggah gagal | Tidak diberi batas. Menghapus satu-satunya salinan lebih berbahaya, dan kondisi ini sudah dijaga dua alert |
+
+**Tambahan ke daftar syarat masuk fase B**
+
+| Kapan | Syarat | Asal |
+| --- | --- | --- |
+| Sebelum pengirim pertama | Batas amplop 256 KB ditegakkan | D-57 |
+| Sebelum pengirim pertama dari Web utama | Klien FMS di Web utama menerima awalan key ID `intk_` (rencana B1) | D-53 |
+| Sebelum konsumen pertama dengan data asli | Tinjau konsistensi waktu dump kedua database | D-61 |
+| Sebelum go-live fase B | Journal yang memuat IP dibatasi umurnya 90 hari | D-58 |
+| Sebelum go-live fase B | Evaluasi ulang staging dan produksi di satu VPS: tetap satu VPS dengan batas resource, atau staging dipindah ke VPS terpisah, berdasarkan pemakaian RAM dan CPU selama Fase 0 | D-03 |
+
+Temuan audit F0-7 m-1 (alert saat disk penuh) ditangani sesuai D-20 di paket F0-9, atas
+permintaan pemilik, supaya PR F0-8 tidak melebar.
 
 ## Keputusan pemilik di luar tabel
 
@@ -675,3 +713,52 @@ Usulan developer, diajukan ke perencana di PR.
 | Panjang pesan dari server | 4000 karakter | `kirim-telegram.sh` |
 | Kirim ulang ke Telegram | 3 percobaan, jeda 5 detik (sama dengan F0-6) | `kirim-telegram.sh` |
 | Monitor dianggap berjalan | putaran terakhir tidak lebih dari 15 menit | `deploy.sh periksa` |
+
+## Catatan developer F0-8
+
+### Cara D-15, D-16, D-17, D-18 dipakai
+
+- Pemulihan uji memakai project `restore-test` dengan satu jaringan `internal`, tanpa port
+  dan tanpa Caddy (D-15). Workflow juga dimatikan lewat SQL sebelum n8n dinyalakan.
+- Kalimat F0-8 "`restore.sh` menerima kunci privat saat dijalankan" tidak diikuti: D-16
+  menetapkan dekripsi di komputer pemilik. `restore.sh` tidak menerima kunci privat sama
+  sekali.
+- Dump yang sudah didekripsi dikirim dulu ke folder milik `ops`, bukan langsung ke
+  `docker exec`, karena `sudo` meminta password dan tidak bisa dijawab di dalam pipa SSH.
+  Berkasnya dihapus begitu selesai dipulihkan, atau oleh `restore.sh bersihkan`.
+- Tanpa Shared drive, retensi dijalankan akun khusus server (tetap di luar server), karena
+  di My Drive hanya pemilik berkas yang bisa membuangnya (menurut dokumentasi Google; belum
+  diuji di Drive nyata).
+
+### Perilaku yang memengaruhi rancangan
+
+- Menonaktifkan workflow lewat kolom `active` saja tidak cukup di n8n 3.7.6: antrean dan
+  eksekusi yang menunggu tetap dijalankan. Daftar SQL di
+  `infra/postgres/restore-nonaktifkan.sql` harus diuji ulang tiap naik versi.
+- n8n dengan kunci enkripsi salah sempat menulis "ready" lalu mati. Lulus dinilai dari
+  container yang tetap hidup dan `export:credentials` yang berhasil.
+- `age` tetap berhasil walau pembuat datanya gagal di tengah. Karena itu berkas ditulis ke
+  disk dulu, dan diunggah hanya kalau semua perintah berhasil.
+- Contributor tidak bisa menghapus, tetapi (menurut dokumentasi Google, belum diuji di
+  Drive nyata) bisa menimpa isi berkas. Versi lama disimpan Drive sementara, dan backup
+  mingguan Hostinger tetap lapis terpisah.
+- Arsip volume n8n tidak memuat kunci enkripsi (D-60): `config*` di akar volume dan berkas apa
+  pun yang memuat kunci itu secara polos dikecualikan, lalu nama dan isi arsip yang jadi diperiksa lagi
+  sebelum boleh diunggah. Data lain di volume dan database tetap ikut, jadi kunci privat
+  backup tetap membuka data tersebut; kredensial n8n masih butuh kunci dari password manager.
+
+### Angka dan pilihan F0-8 yang belum ditetapkan instruksi
+
+Usulan developer, disetujui perencana lewat D-59.
+
+| Butir | Nilai | Dipakai di |
+| --- | --- | --- |
+| Retensi dihitung per tanggal backup, bukan umur | 7 tanggal di server | `backup.sh` |
+| Set yang belum sampai ke Drive tidak dibuang dan disusulkan | tanpa batas (dijaga alert) | `backup.sh` |
+| Di Drive, yang berumur 30 hari atau kurang tidak pernah dibuang | 30 hari | `retensi-backup.gs` |
+| Jadwal retensi Drive | 04.00 WIB | `retensi-backup.gs` |
+| Batas waktu satu perintah `rclone` | 1 jam | `backup.sh` |
+| Batas tunggu container pemulihan; n8n harus tetap hidup | 600 detik; 30 detik | `restore.sh` |
+| CPU dan RAM `restore-test` | Postgres 0,5 CPU dan 768 MB; n8n 0,75 CPU dan 1 GB | `docker-compose.restore.yml` |
+| `age` dan `rclone` | Paket Ubuntu 26.04 (`age` 1.2.1, `rclone` 1.60.1) | `harden.sh` |
+

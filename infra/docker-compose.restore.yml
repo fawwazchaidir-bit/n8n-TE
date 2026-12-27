@@ -1,0 +1,91 @@
+# Project pemulihan sementara "restore-test" (paket F0-8). Dipakai infra/scripts/restore.sh,
+# tidak dijalankan langsung.
+#
+# D-15: satu-satunya jaringan tanpa jalan keluar (internal), tanpa port, tanpa domain, dan
+# tidak menempel ke Caddy. n8n hasil pemulihan tidak bisa menghubungi apa pun di luar.
+name: restore-test
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:?}
+    restart: "no"
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_admin_password
+      TZ: Asia/Jakarta
+    secrets:
+      - db_admin_password
+      - db_n8n_password
+      - db_integ_owner_password
+      - db_integ_app_password
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    networks: [tertutup]
+    cpus: 0.5
+    mem_limit: 768m
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-q"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+  n8n:
+    image: ${N8N_IMAGE:?}
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: postgres
+      DB_POSTGRESDB_PORT: "5432"
+      DB_POSTGRESDB_DATABASE: n8n
+      DB_POSTGRESDB_USER: n8n
+      DB_POSTGRESDB_PASSWORD_FILE: /run/secrets/db_n8n_password
+      N8N_ENCRYPTION_KEY_FILE: /run/secrets/n8n_encryption_key
+      N8N_LISTEN_ADDRESS: 0.0.0.0
+      GENERIC_TIMEZONE: Asia/Jakarta
+      TZ: Asia/Jakarta
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_WHATS_NEW_ENABLED: "false"
+      N8N_TEMPLATES_ENABLED: "false"
+      N8N_COMMUNITY_PACKAGES_ENABLED: "false"
+      N8N_PUBLIC_API_DISABLED: "true"
+      N8N_DISABLED_MODULES: mcp-registry
+      NODES_EXCLUDE: '["n8n-nodes-base.executeCommand","n8n-nodes-base.localFileTrigger"]'
+    secrets:
+      - db_n8n_password
+      - n8n_encryption_key
+    volumes:
+      - n8n_data:/home/node/.n8n
+    networks: [tertutup]
+    cpus: 0.75
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5678/healthz/readiness"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 180s
+
+secrets:
+  db_admin_password:
+    file: ${RESTORE_RAHASIA:-/run/integrasi-restore}/db_admin_password
+  db_n8n_password:
+    file: ${RESTORE_RAHASIA:-/run/integrasi-restore}/db_n8n_password
+  db_integ_owner_password:
+    file: ${RESTORE_RAHASIA:-/run/integrasi-restore}/db_integ_owner_password
+  db_integ_app_password:
+    file: ${RESTORE_RAHASIA:-/run/integrasi-restore}/db_integ_app_password
+  n8n_encryption_key:
+    file: ${RESTORE_RAHASIA:-/run/integrasi-restore}/n8n_encryption_key
+
+volumes:
+  pg_data:
+  n8n_data:
+
+networks:
+  tertutup:
+    internal: true
