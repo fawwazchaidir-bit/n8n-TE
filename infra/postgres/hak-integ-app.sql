@@ -16,6 +16,7 @@ with harapan (objek, hak) as (values
   ('event_inbox', 'SIU'),
   ('failed_events', 'SIU'),
   ('processed_events', 'SIUD'),
+  ('rejection_counts', 'SIU'),
   ('reminder_log', 'SIU'),
   ('schema_migrations', 'S'),
   ('shadow_log', 'SIUD'),
@@ -27,8 +28,10 @@ with harapan (objek, hak) as (values
   ('fungsi catat_galat_workflow(text, text)', 'X'),
   ('fungsi catat_gagal(text, text, text, jsonb, text)', 'X'),
   ('fungsi catat_selesai(text, text, text)', 'X'),
+  ('fungsi catat_tolak(text, text)', 'X'),
   ('fungsi hapus_event_inbox_lama()', 'XD'),
-  ('fungsi ringkasan_harian(text)', 'X')
+  ('fungsi ringkasan_harian(text)', 'X'),
+  ('fungsi ringkasan_tolak()', 'X')
 ), nyata as (
   select c.relname::text as objek, concat(
     case when has_any_column_privilege('integ_app', c.oid, 'SELECT') then 'S' end,

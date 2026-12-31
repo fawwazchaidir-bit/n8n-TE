@@ -261,6 +261,16 @@ Lokasi VPS, URL heartbeat, dan data lintas negara, 27 Des 2026. Disalin dari ins
 
 **D-67 (27 Des 2026):** data peserta nantinya diproses di VPS Malaysia dan backup-nya disimpan di Google Drive. Karena itu, sebelum konsumen pertama dengan data asli, pemberitahuan privasi dan persetujuan di form pendaftaran wajib menyebut bahwa data dapat diproses dan disimpan di luar Indonesia, dan teksnya diperiksa pihak yang paham UU PDP. Butir ini masuk daftar syarat fase B.
 
+## Keputusan revisi v1.11 (D-68 sampai D-70)
+
+Jawaban PR #18 (F0-9), 28 Des 2026. Disalin dari instruksi Fase 0 revisi v1.11.
+
+| Kode | Hal | Keputusan |
+| --- | --- | --- |
+| D-68 | PR #18 no. 1: angka baru F0-9 | Disetujui semuanya |
+| D-69 | PR #18 no. 2: kunci age klasik | Diterima sampai age di server mendukung kunci pascakuantum. Ditinjau saat pengerasan sebelum go-live fase B |
+| D-70 | PR #18 no. 3: jalur tanpa Shared drive dihapus | Disetujui. D-64 menetapkan service account sebagai satu-satunya identitas server, sehingga D-62 tidak berlaku lagi |
+
 ## Keputusan pemilik di luar tabel
 
 - 24 Des 2026: repo `n8n-TE` tetap **public** untuk fase awal, dikonfirmasi lagi oleh
@@ -852,4 +862,31 @@ Usulan developer, disetujui perencana lewat D-59.
 | Batas tunggu pembuktian hasil impor | 180 detik |
 | Batas waktu `git fetch` | 60 detik |
 | Kode alert di grup | `[DRIFT]` |
+
+## Catatan developer B0-1
+
+Validasi amplop, menegakkan D-57 (batas 256 KB) dan syarat angka di atas 2^53 (D-51c).
+
+- "256 KB" dipakai sebagai 262.144 byte (256 KiB), sesuai uji yang diminta instruksi B-0. Di
+  Caddy ditulis `256KiB`, karena `256KB` berarti 256.000 byte. Batas "1 MB" (D-33) untuk
+  `/webhook/*` tidak berlaku lagi.
+- **Badan tanpa `Content-Length` sekarang ditolak 411**, apa pun jenisnya (dulu JSON, teks,
+  form, dan XML diterima, catatan F0-4). Untuk badan chunked, Caddy baru tahu ukurannya
+  sesudah 256 KiB pertama terkirim ke n8n, dan `request_buffers` tidak menahannya. Dengan
+  `Content-Length`, kelebihan ditolak 413 tanpa tersambung ke n8n.
+- Semua angka di atas 9007199254740991 ditolak, termasuk bentuk desimal dan berpangkat,
+  jadi `1e16` sampai `1e30` yang dulu diterima sekarang ditolak.
+- Caddy satu untuk kedua environment, jadi batas pintu masuk berlaku di staging dan produksi
+  begitu edge diperbarui.
+- Jumlah penolakan router disimpan per jam, sumber, dan kode di `rejection_counts`
+  (migrasi 0006). Ringkasan 07.00 memuat 24 jam penuh sebelumnya. Penolakan 413 di Caddy
+  tidak terhitung: hanya ada di log akses.
+
+### Angka dan pilihan B0-1 yang belum ditetapkan instruksi
+
+| Hal | Nilai |
+| --- | --- |
+| Badan jawaban router | `{"status":"too_large","code":"ENVELOPE_TOO_LARGE"}` dan `{"status":"invalid","code":"NUMBER_TOO_LARGE"}` |
+| Badan chunked di pintu masuk | 411 |
+| Satuan hitungan penolakan | Per jam; tanpa retensi (hanya angka, paling banyak beberapa baris per jam) |
 

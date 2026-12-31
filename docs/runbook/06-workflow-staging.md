@@ -186,6 +186,82 @@ dc exec -T postgres psql -U integ_app -d integration -X -c "update failed_events
 Terakhir, di editor staging jalankan `00-daily-summary` sekali (tombol **Execute**):
 di grup harus muncul `[STAGING] RINGKASAN` berisi angka saja.
 
+## Uji batas amplop dan angka besar (B0-1)
+
+### Pasang di staging (di server)
+
+`<COMMIT>` adalah commit yang diaudit. Caddy satu untuk staging dan produksi, jadi batas baru
+di pintu masuk **langsung berlaku juga di produksi**, dan webhook terputus sebentar.
+
+```bash
+sudo git -C /opt/n8n-TE fetch origin && sudo git -C /opt/n8n-TE checkout --detach <COMMIT>
+```
+
+Perbarui Caddy dulu. Baris `GAGAL` soal **migrasi dan hak** (prod dan staging) wajar, karena
+database belum dimigrasi:
+
+```bash
+sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik edge
+```
+
+Lalu migrasi staging. Yang ini harus `HASIL: semua pemeriksaan lolos`:
+
+```bash
+sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik staging
+```
+
+Terakhir pasang workflow-nya; baris terakhir harus `Selesai: staging sama dengan workflows/ ...`:
+
+```bash
+sudo bash /opt/n8n-TE/infra/scripts/import-workflows.sh staging
+```
+
+Produksi tetap memakai workflow lama sampai PR di-merge ([runbook 04](04-promosi-workflow.md)).
+
+### Jalankan uji dari laptop
+
+Dari **laptop**, jadi ikut melewati Caddy. Butuh Node 20 atau lebih baru
+(`winget install OpenJS.NodeJS.LTS`).
+
+Di server, ambil key id klien `test` dan turunkan rahasianya. Keduanya tampil di layar kamu
+saja; jangan ditempel ke PR atau chat.
+
+```bash
+cd /opt/n8n-TE
+```
+
+```bash
+dc() { sudo docker compose --env-file /opt/n8n-TE/infra/instance/staging.conf -f /opt/n8n-TE/infra/docker-compose.yml "$@"; }
+```
+
+```bash
+KID=$(dc exec -T postgres psql -U integ_app -d integration -Atc "select key_id from api_clients where source = 'test' and active limit 1"); VER=$(dc exec -T postgres psql -U integ_app -d integration -Atc "select secret_version from api_clients where source = 'test' and active limit 1"); echo "$KID"; dc exec -T -e KID="$KID" -e VER="$VER" n8n node -e 'const c=require("crypto");console.log("ints_"+c.createHmac("sha256",process.env.INTEGRATION_MASTER_KEY).update("integ-api-secret:v1:"+process.env.KID+":"+process.env.VER).digest("base64url"))'
+```
+
+Di laptop (PowerShell), ganti `<COMMIT>` dengan commit yang diuji:
+
+```powershell
+mkdir uji-b0; cd uji-b0
+curl.exe -fsSLO https://raw.githubusercontent.com/fawwazchaidir-bit/n8n-TE/<COMMIT>/tests/uji-b0-1.mjs
+curl.exe -fsSLO https://raw.githubusercontent.com/fawwazchaidir-bit/n8n-TE/<COMMIT>/tests/fms1.js
+```
+
+```powershell
+$env:INTEG_KEY_ID = Read-Host 'Key ID'
+$s = Read-Host -AsSecureString 'Rahasia'; $env:INTEG_SECRET = [System.Net.NetworkCredential]::new('', $s).Password
+node uji-b0-1.mjs https://n8n-staging.trilogikaedutama.id
+Remove-Item Env:INTEG_KEY_ID, Env:INTEG_SECRET
+```
+
+Baris terakhir harus `HASIL: semua kasus sesuai`. Keluarannya tidak memuat rahasia atau IP,
+jadi aman ditempel ke PR. Tiap putaran menghasilkan satu jawaban 401.
+
+Lalu lihat hitungan penolakannya di server (harus `NUMBER_TOO_LARGE`, 3 per putaran):
+
+```bash
+dc exec -T postgres psql -U integ_app -d integration -X -c "select code, source, sum(jumlah) from rejection_counts group by 1, 2 order by 1, 2"
+```
+
 ## Bukti untuk PR
 
 1. Keluaran `periksa` (bagian 1).

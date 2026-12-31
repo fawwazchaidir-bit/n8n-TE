@@ -39,6 +39,8 @@ const SAH = {
   data: {},
 };
 
+const dengan = (x) => JSON.stringify(SAH).replace('"data":{}', () => `"data":{"x":${x}}`);
+
 function periksa(badan, ubah = {}) {
   const teks = typeof badan === 'string' ? badan : JSON.stringify(badan);
   const asal = {
@@ -112,22 +114,143 @@ test('susunan bersarang dibatasi 32 tingkat', () => {
 });
 
 test('angka berpangkat dibatasi, karena jsonb mengembangkannya penuh', () => {
-  const dengan = (x) => JSON.stringify(SAH).replace('"data":{}', `"data":{"x":${x}}`);
-  for (const x of ['1e30', '-1.5E-30', '2.5e+7', '1e0000000030', '"1e-99999"', 'true', 'false', 'null']) {
+  for (const x of ['1e15', '-1.5E-30', '2.5e+7', '1e0000000015', '"1e-99999"', 'true', 'false', 'null']) {
     assert.equal(periksa(dengan(x)).simpan, true, x);
   }
-  for (const x of ['1e31', '1E-31', '1e-16000', '0e+999', '[1e-400]', '{"y":1.0e-20000}']) {
-    assert.equal(periksa(dengan(x)).status, 422, x);
+  for (const x of ['1E-31', '1e-16000', '0e+999', '[1e-400]', '{"y":1.0e-20000}']) {
+    assert.deepEqual(periksa(dengan(x)).jawaban, { status: 'invalid', field: 'body' }, x);
   }
   // Juga bila tertimpa kunci ganda.
   assert.equal(periksa(dengan('1e-16000').replace('}}', '},"data":{}}')).status, 422);
 });
 
-test('pemeriksaan teks mentah tetap cepat pada badan 1 MB penuh tanda kutip', () => {
-  const badan = { ...SAH, data: { x: '"\\'.repeat(120000), y: Array(50000).fill('a') } };
-  const mulai = performance.now();
-  assert.equal(periksa(badan).simpan, true);
-  assert.ok(performance.now() - mulai < 5000);
+test('pemeriksaan teks mentah tetap cepat pada badan sepenuh batas', () => {
+  const kutip = { ...SAH, data: { x: '"\\'.repeat(30000), y: Array(30000).fill('a') } };
+  const angka = { ...SAH, data: { x: Array(130000).fill(7) } };
+  for (const badan of [kutip, angka]) {
+    const panjang = Buffer.byteLength(JSON.stringify(badan));
+    assert.ok(panjang > 200000 && panjang <= 262144, `${panjang}`);
+    const mulai = performance.now();
+    assert.equal(periksa(badan).simpan, true);
+    assert.ok(performance.now() - mulai < 5000);
+  }
+});
+
+// ---- lib-router: B0-1, batas 256 KiB dan angka di atas 2^53 ----
+
+// Amplop sah yang panjangnya persis `byte`.
+function amplopSepanjang(byte, isi = 'x') {
+  const kosong = Buffer.byteLength(JSON.stringify({ ...SAH, data: { isi: '' } }));
+  const lebar = Buffer.byteLength(isi);
+  const teks = JSON.stringify({ ...SAH, data: { isi: isi.repeat(Math.floor((byte - kosong) / lebar)) } });
+  return teks + ' '.repeat(byte - Buffer.byteLength(teks));
+}
+
+const TERLALU_BESAR = { status: 'too_large', code: 'ENVELOPE_TOO_LARGE' };
+const ANGKA_BESAR = { status: 'invalid', code: 'NUMBER_TOO_LARGE' };
+
+test('B0-1: badan 262.144 byte diterima, 262.145 byte ditolak 413', () => {
+  for (const isi of ['x', 'é', '€']) {
+    assert.equal(Buffer.byteLength(amplopSepanjang(262144, isi)), 262144);
+    assert.equal(periksa(amplopSepanjang(262144, isi)).simpan, true, isi);
+    const lebih = periksa(amplopSepanjang(262145, isi));
+    assert.equal(lebih.status, 413, isi);
+    assert.deepEqual(lebih.jawaban, TERLALU_BESAR);
+    assert.equal(lebih.kode_tolak, 'ENVELOPE_TOO_LARGE');
+  }
+});
+
+test('B0-1: angka di atas 9007199254740991 ditolak 422, sebelum badan diurai', () => {
+  const terima = ['9007199254740991', '-9007199254740991', '9.007199254740991e15', '900719925474099.1e1',
+    '1000000000000000', '0.00000000000000000001', '"9999999999999999999"', '"-9007199254740992"',
+    '"a\\"9007199254740992"', '["\\\\","9007199254740992"]', '"\\u0022 9007199254740992"',
+    '{"9007199254740992":1}', '[[["12345678901234567890"]]]'];
+  for (const x of terima) assert.equal(periksa(dengan(x)).simpan, true, x);
+  const tolak = ['9007199254740992', '-9007199254740992', '9007199254740993', '10000000000000000',
+    '9007199254740991.5', '9007199254740992.0', '9.007199254740992e15', '1e16', '1e20', '1E+30', '1e999',
+    '1e99999999999999999999', '0.000001e22', '12345678901234567890',
+    '[1,[2,[\n\t 9007199254740992 ]]]', '{"a":"\\"","b":9007199254740992}', '{"a":"\\\\","b":9007199254740992}',
+    '{"a":1,\r\n"b" :\n-9007199254740992}'];
+  for (const x of tolak) {
+    const hasil = periksa(dengan(x));
+    assert.equal(hasil.status, 422, x);
+    assert.deepEqual(hasil.jawaban, ANGKA_BESAR, x);
+    assert.equal(hasil.kode_tolak, 'NUMBER_TOO_LARGE', x);
+    assert.equal(hasil.simpan, false, x);
+  }
+  // Di luar data pun sama, termasuk nilai yang tertimpa kunci ganda.
+  for (const badan of [
+    JSON.stringify(SAH).replace('"event_version":1', '"event_version":9007199254740992'),
+    dengan('9007199254740992').replace('}}', '},"data":{}}'),
+  ]) assert.deepEqual(periksa(badan).jawaban, ANGKA_BESAR, badan);
+  // Dipindai dari teks mentah: badan yang bukan JSON pun ditolak di sini, tanpa diurai.
+  assert.deepEqual(periksa('{"x": 9007199254740992,').jawaban, ANGKA_BESAR);
+});
+
+test('B0-1: batas angka sama dengan hitungan BigInt untuk bentuk acak', () => {
+  let benih = 7;
+  const acak = (n) => { benih = (benih * 48271) % 2147483647; return benih % n; };
+  const digit = (n) => Array.from({ length: n }, () => '0123456789'[acak(10)]).join('');
+  const BATAS = 9007199254740991n;
+  let ditolak = 0;
+  for (let i = 0; i < 1000; i += 1) {
+    // Sepertiga contoh sengaja berada di sekitar batas.
+    const sumber = acak(3) === 0 ? String(BATAS + BigInt(acak(21) - 10)) : (1 + acak(9)) + digit(acak(20));
+    const koma = 1 + acak(sumber.length);
+    const nol = acak(5) === 0;
+    const bulat = nol ? '0' : sumber.slice(0, koma);
+    const pecahan = nol ? '0'.repeat(acak(5)) + sumber : sumber.slice(koma);
+    // Pangkat yang mengembalikan koma ke tempatnya, atau pangkat bebas.
+    const geser = acak(2) === 0 ? pecahan.length : acak(29) - 5;
+    const literal = (acak(2) ? '-' : '') + bulat + (pecahan ? '.' + pecahan : '') + (acak(4) === 0 ? '' : `e${geser}`);
+    const pangkat = BigInt(/e(-?\d+)$/.exec(literal)?.[1] ?? 0) - BigInt(pecahan.length);
+    const nilai = BigInt(bulat + pecahan);
+    const lewat = pangkat >= 0n ? nilai * 10n ** pangkat > BATAS : nilai > BATAS * 10n ** -pangkat;
+    assert.equal(periksa(dengan(literal)).kode_tolak === 'NUMBER_TOO_LARGE', lewat, literal);
+    ditolak += lewat ? 1 : 0;
+  }
+  assert.ok(ditolak > 200 && ditolak < 800, `${ditolak}`);
+});
+
+test('B0-1: tanda tangan, sumber, dan scope tetap diperiksa lebih dulu', () => {
+  for (const badan of [amplopSepanjang(300000), dengan('9007199254740992')]) {
+    assert.equal(periksa(badan, { verifikasi: { sah: false } }).status, 401);
+    assert.equal(periksa(badan, { verifikasi: { source: 'web' } }).status, 403);
+    assert.equal(periksa(badan, { asal: { content_type: 'text/plain' } }).status, 415);
+    assert.equal(periksa(badan, { verifikasi: { sah: false } }).kode_tolak, undefined);
+  }
+  // Penolakan lain tidak ikut dihitung.
+  assert.equal(periksa('bukan json').kode_tolak, undefined);
+  assert.equal(periksa({ ...SAH, lain: 1 }).kode_tolak, undefined);
+});
+
+test('B0-1: penolakan berkode dihitung tanpa alert dan tanpa event_inbox', () => {
+  const lib = JSON.parse(readFileSync(new URL('../workflows/lib-router.json', import.meta.url)));
+  const tujuan = (dari, keluaran) => (lib.connections[dari]?.main[keluaran] || []).map((c) => c.node);
+  assert.deepEqual(tujuan('Perlu disimpan?', 1), ['Dihitung?']);
+  assert.deepEqual(tujuan('Dihitung?', 0), ['Catat tolak']);
+  assert.deepEqual(tujuan('Dihitung?', 1), ['Ditolak']);
+  assert.deepEqual(tujuan('Catat tolak', 0), ['Ditolak']);
+  assert.deepEqual(tujuan('Ditolak', 0), []);
+  const catat = lib.nodes.find((n) => n.name === 'Catat tolak');
+  assert.equal(catat.parameters.query, 'select catat_tolak($1, $2)');
+  // Database yang bermasalah tidak boleh mengubah 413 atau 422 menjadi 500 yang diulang terus.
+  assert.equal(catat.onError, 'continueRegularOutput');
+  // Sesudah dicatat, jawabannya tetap hasil "Periksa isi".
+  const isi = periksa(dengan('1e20'));
+  assert.deepEqual(jalankan('lib-router', 'Ditolak', { masuk: [{ catat_tolak: '' }], lain: { 'Periksa isi': isi } }), [isi]);
+});
+
+test('B0-1: ringkasan harian memuat jumlah penolakan per kode', () => {
+  const susun = (baris) => jalankan('00-daily-summary', 'Susun', { masuk: baris })[0].pesan;
+  const tolak = [
+    { code: 'ENVELOPE_TOO_LARGE', source: 'test', jumlah: 1 },
+    { code: 'NUMBER_TOO_LARGE', source: 'test', jumlah: 2 },
+    { code: 'NUMBER_TOO_LARGE', source: 'web', jumlah: '3' },
+  ];
+  assert.match(susun([{ tolak, sumber: 'test', diterima: 4, gagal: 0, dead: 0, dead_lama: 0 }]),
+    /test: diterima 4, gagal 0, dead 0\nditolak ENVELOPE_TOO_LARGE: 1 \(test 1\)\nditolak NUMBER_TOO_LARGE: 5 \(test 2, web 3\)\nbackup:/);
+  assert.match(susun([{ tolak: [], sumber: null }]), /tidak ada event dan tidak ada kegagalan\nbackup:/);
 });
 
 test('badan yang ditolak jsonb dijawab 422, bukan diterima atau 500', () => {

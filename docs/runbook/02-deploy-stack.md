@@ -154,7 +154,7 @@ menampilkan nama, email, atau isi workflow.
 | Aturan di Caddy | Isi |
 | --- | --- |
 | Terbuka ke publik | `/webhook/*`, `/healthz`, `/healthz/readiness`. Sisanya 403, nama host lain diputus |
-| Batas badan | 1 MB (1.000.000 byte), jawaban 413. Tanpa `Content-Length` (chunked), hanya JSON, teks, XML, atau `x-www-form-urlencoded`; selain itu 411. Badan terkompresi (`Content-Encoding`) ditolak 415 |
+| Batas badan | 256 KiB (262.144 byte), jawaban 413. Badan tanpa `Content-Length` (chunked) ditolak 411 (B0-1). Badan terkompresi (`Content-Encoding`) ditolak 415 |
 | Header | HSTS, `nosniff`, `X-Frame-Options`, `Referrer-Policy` |
 | Log akses | `/var/log/integrasi/caddy/n8n.log` dan `n8n-staging.log`, JSON, tanpa isi badan dan tanpa header permintaan selain User-Agent |
 | Blokir | fail2ban jail `integrasi-web`: 20 jawaban 401 dalam 10 menit, IP diblokir 1 jam dari port 80 dan 443. SSH tidak ikut |

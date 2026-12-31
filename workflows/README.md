@@ -98,7 +98,7 @@ diam-diam dilewati. Node pekerjaan harus melempar galat dengan pesan tanpa data 
 | `00-dispatcher` | Tiap 2 menit (paling banyak 20 per jenis event), dan dipanggil router sesudah menjawab 202 | Integration DB, konsumen | Unpublish. Event tetap tersimpan `received` dan diteruskan saat diaktifkan lagi |
 | `00-retry-failed` | Tiap 15 menit, paling banyak 20 baris. Konsumen `off` atau `shadow` dilewati | Integration DB, konsumen | Unpublish. Baris gagal menunggu di `failed_events` |
 | `00-housekeeping` | Harian 03.00 WIB | Integration DB | Unpublish. Retensi berhenti berjalan |
-| `00-daily-summary` | Harian 07.00 WIB | Integration DB (ringkasan event dan status backup dari `backup_log`), Telegram (lewat `00-error-handler`) | Unpublish |
+| `00-daily-summary` | Harian 07.00 WIB | Integration DB (ringkasan event, jumlah amplop ditolak per kode, dan status backup dari `backup_log`), Telegram (lewat `00-error-handler`) | Unpublish |
 
 ### Pustaka
 
@@ -106,7 +106,7 @@ Pustaka tidak punya mode. Mematikannya dilakukan dengan mematikan pemanggilnya.
 
 | Workflow | Pemicu | Sistem yang dipanggil | Cara mematikan | Isi |
 | --- | --- | --- | --- | --- |
-| `lib-router` | Dipanggil keenam `00-router-*` | Integration DB, `lib-fms1-verify`, `00-error-handler` (galat simpan) | Matikan router pemanggilnya | Urutan lengkap router: mode, tanda tangan, sumber, amplop, simpan |
+| `lib-router` | Dipanggil keenam `00-router-*` | Integration DB, `lib-fms1-verify`, `00-error-handler` (galat simpan) | Matikan router pemanggilnya | Urutan lengkap router: mode, tanda tangan, sumber, amplop, simpan. Amplop di atas 256 KiB (413) dan angka di atas 2^53 (422) dihitung per kode, tanpa alert |
 | `lib-fms1-verify` | Dipanggil `lib-router` | Integration DB | Matikan router | Timestamp, klien aktif, IP, tanda tangan, nonce sekali pakai |
 | `lib-fms1-sign` | Belum dipanggil (fase B) | Tidak ada | Tidak perlu | Menandatangani permintaan keluar |
 | `lib-normalize-phone` | Belum dipanggil | Tidak ada | Tidak perlu | `08xx` dan `+62` menjadi `62...`, 10–15 digit, selain itu `null` |
