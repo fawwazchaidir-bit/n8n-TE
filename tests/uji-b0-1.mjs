@@ -1,13 +1,15 @@
-// Uji batas amplop dan angka besar (B0-1) ke router uji di STAGING, dari luar server, jadi
-// ikut melewati Caddy.
+// Uji batas amplop dan angka besar (B0-1) ke router uji di STAGING lewat alamat publik, jadi
+// ikut melewati Caddy. Dijalankan dari container n8n staging (runbook 06).
 //
 //   node uji-b0-1.mjs [alamat-dasar]     bawaan https://n8n-staging.trilogikaedutama.id
 //
 // Butuh Node 20 atau lebih baru, dan fms1.js di folder yang sama. Variabel:
 //   INTEG_KEY_ID   key id klien ber-source "test" (staging)
 //   INTEG_SECRET   rahasianya, atau INTEGRATION_MASTER_KEY untuk menurunkannya
+//   INTEG_SECRET_VERSION  versi rahasia klien itu saat diturunkan (bawaan 1)
 //
-// Tidak mencetak rahasia, key id, atau alamat IP. Semua data yang dikirim fiktif. Satu kasus
+// Keluaran hanya kode jawaban per kasus (D-75): tanpa isi balasan, rahasia, key id, atau IP.
+// Semua data yang dikirim fiktif. Satu kasus
 // sengaja dijawab 401, jauh di bawah ambang blokir (20 dalam 10 menit).
 import crypto from 'node:crypto';
 import http from 'node:http';
@@ -21,7 +23,8 @@ if (dasar.hostname === 'n8n.trilogikaedutama.id') {
 }
 const keyId = process.env.INTEG_KEY_ID;
 const rahasia = process.env.INTEG_SECRET
-  || (keyId && process.env.INTEGRATION_MASTER_KEY && fms.rahasiaKlien(process.env.INTEGRATION_MASTER_KEY, keyId, 1));
+  || (keyId && process.env.INTEGRATION_MASTER_KEY && fms.rahasiaKlien(process.env.INTEGRATION_MASTER_KEY, keyId,
+    Number(process.env.INTEG_SECRET_VERSION || 1)));
 if (!keyId || !fms.POLA_KEY_ID.test(keyId) || !rahasia) {
   console.error('Isi INTEG_KEY_ID (intk_ + 20 heksa) dan INTEG_SECRET.');
   process.exit(2);
@@ -80,12 +83,19 @@ function kirim({ id, badan }, { potongan = false, tandaSalah = false } = {}) {
     });
     permintaan.on('timeout', () => permintaan.destroy(new Error('tidak ada jawaban dalam 60 detik')));
     // Sambungan bisa diputus selagi badan besar masih dikirim; jawaban yang sudah tiba dipakai.
-    permintaan.on('error', (galat) => { if (!dijawab) selesai({ status: 0, teks: galat.code || galat.message }); });
+    permintaan.on('error', (galat) => { if (!dijawab) selesai({ status: 0, teks: galat.code || 'tidak ada jawaban' }); });
     if (potongan) {
       for (let i = 0; i < badan.length; i += 16384) permintaan.write(badan.subarray(i, i + 16384));
       permintaan.end();
     } else permintaan.end(badan);
   });
+}
+
+// Kode galat dari balasan router, atau kode sambungan bila tidak ada balasan. Isi lain tidak dicetak.
+function kodeJawaban({ status, teks }) {
+  let kode = status === 0 ? teks : '';
+  if (status !== 0) { try { kode = JSON.parse(teks).code; } catch { /* bukan JSON */ } }
+  return /^[A-Z0-9_ a-z]{1,40}$/.test(kode || '') ? ` ${kode}` : '';
 }
 
 let gagal = 0;
@@ -94,7 +104,7 @@ async function uji(nama, permintaan, status, isi = '') {
   const cocok = jawaban.status === status && jawaban.teks.includes(isi);
   if (!cocok) gagal += 1;
   const seharusnya = cocok ? '' : `  (seharusnya ${status}${isi ? ` ${isi}` : ''})`;
-  console.log(`${cocok ? 'OK   ' : 'GAGAL'}  ${nama}: ${jawaban.status} ${jawaban.teks.slice(0, 60)}${seharusnya}`);
+  console.log(`${cocok ? 'OK   ' : 'GAGAL'}  ${nama}: ${jawaban.status}${kodeJawaban(jawaban)}${seharusnya}`);
 }
 
 console.log(`Uji B0-1 ke ${dasar.origin} | ${new Date().toISOString()}`);

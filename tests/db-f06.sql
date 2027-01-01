@@ -115,6 +115,19 @@ begin
 end
 $$;
 
+-- B0-1: rejection_counts hanya memuat angka per jam. Kolom lain (isi badan, IP, dan sebagainya)
+-- atau kolom yang hilang harus menggagalkan uji ini.
+do $$
+declare
+  kolom text;
+begin
+  select string_agg(attname, ',' order by attname collate "C") into kolom
+  from pg_attribute
+  where attrelid = 'public.rejection_counts'::regclass and attnum > 0 and not attisdropped;
+  assert kolom = 'code,jam,jumlah,source', 'kolom rejection_counts: ' || coalesce(kolom, '(kosong)');
+end
+$$;
+
 -- Klien: aktif, daftar IP (alamat dan CIDR), IP tidak terbaca.
 do $$
 begin
