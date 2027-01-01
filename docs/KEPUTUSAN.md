@@ -1,6 +1,7 @@
 # Log Keputusan
 
-Sumber: "Instruksi Developer Fase 0 — Infrastruktur Integrasi n8n" (24 Des 2026), termasuk revisi v1.1 sampai v1.10.
+Sumber: "Instruksi Developer Fase 0 — Infrastruktur Integrasi n8n" (24 Des 2026), termasuk revisi v1.1 sampai v1.10,
+dan "Instruksi Developer Fase B-0" revisi v1.1 (D-71 sampai D-76).
 Hanya sesi perencana dan pemilik yang mengubah keputusan.
 
 ## Keputusan dan asumsi
@@ -270,6 +271,19 @@ Jawaban PR #18 (F0-9), 28 Des 2026. Disalin dari instruksi Fase 0 revisi v1.11.
 | D-68 | PR #18 no. 1: angka baru F0-9 | Disetujui semuanya |
 | D-69 | PR #18 no. 2: kunci age klasik | Diterima sampai age di server mendukung kunci pascakuantum. Ditinjau saat pengerasan sebelum go-live fase B |
 | D-70 | PR #18 no. 3: jalur tanpa Shared drive dihapus | Disetujui. D-64 menetapkan service account sebagai satu-satunya identitas server, sehingga D-62 tidak berlaku lagi |
+
+## Keputusan Fase B-0 revisi v1.1 (D-71 sampai D-76)
+
+Disahkan pemilik, 1 Jan 2027. Jawaban audit PR #21 (B0-1) dan PR #22 (B0-6).
+
+| Kode | Hal | Keputusan |
+| --- | --- | --- |
+| D-71 | PR #21 no. 1: kiriman tanpa Content-Length ditolak 411 | Disetujui. Kontrak autentikasi mewajibkan Content-Length untuk semua pengirim. Klien HTTP Web utama (Laravel), LMS (Laravel), FMS, dan TE One (Node fetch dengan badan string) mengirimnya secara bawaan. Tetap diuji di UAT tiap aplikasi sebelum router dinyalakan |
+| D-72 | PR #21 no. 2: penolakan 413 dari Caddy tidak masuk ringkasan harian | Disetujui. Banjir 413 ditangani rate limit B0-3, dan jejaknya tetap ada di log akses |
+| D-73 | PR #21 no. 3: peninjauan kunci age (D-69) | Disetujui masuk B0-5, sebagai dokumen tinjauan ketiga docs/tinjauan/B0-5-AGE.md |
+| D-74 | PR #21 no. 4: rejection_counts tanpa retensi | Disetujui, dengan syarat tabel hanya memuat jam, sumber, kode, dan jumlah: tanpa IP, key ID, atau isi permintaan. Syarat ini dikunci uji |
+| D-75 | PR #21 no. 5: uji staging dijalankan dari container n8n | Disetujui, dengan syarat skrip memanggil URL publik staging (lewat Caddy), bukan alamat internal, supaya 411 dan 413 di pintu masuk ikut teruji. Rahasia dibaca dari environment container, keluaran hanya kode jawaban per kasus |
+| D-76 | PR #22: sisa kode ui-avatars.com di LMS | Temuan diterima. Hasil periksa kode: baris itu berada di dalam komentar HTML di layouts/classroom.blade.php, jadi browser tidak memanggil ui-avatars.com. Tetapi Blade tetap mencetak nama peserta di sumber halaman, dan baris itu bisa aktif lagi bila komentarnya dibuka. Dihapus lewat paket LMS L8-7 (dokumen instruksi LMS). Teks privasi tidak perlu menyebut ui-avatars.com |
 
 ## Keputusan pemilik di luar tabel
 
@@ -889,4 +903,7 @@ Validasi amplop, menegakkan D-57 (batas 256 KB) dan syarat angka di atas 2^53 (D
 | Badan jawaban router | `{"status":"too_large","code":"ENVELOPE_TOO_LARGE"}` dan `{"status":"invalid","code":"NUMBER_TOO_LARGE"}` |
 | Badan chunked di pintu masuk | 411 |
 | Satuan hitungan penolakan | Per jam; tanpa retensi (hanya angka, paling banyak beberapa baris per jam) |
+
+Sudah diputuskan: 411 untuk badan chunked (D-71), 413 dari Caddy tidak masuk ringkasan (D-72),
+dan hitungan penolakan tanpa retensi (D-74).
 
