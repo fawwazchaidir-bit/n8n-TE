@@ -8,8 +8,12 @@
 > - `[ISI: …]` diganti dengan fakta dari pemilik.
 > - `[BARIS BILA AKTIF]` di awal baris tabel: bila fiturnya tidak aktif di produksi, hapus seluruh baris; bila
 >   aktif, hapus tandanya saja. `[BILA AKTIF: teks]`: teks di dalamnya dipakai hanya bila aktif.
+> - `[BELUM TAYANG: teks]`: masa simpan menurut D-78 dan D-79 yang **belum boleh tayang**. Tandanya baru
+>   dihapus setelah penghapusan kategori itu benar-benar berjalan (C1 no. 14). Bila belum berjalan, ganti
+>   seluruh isi sel dengan keadaan sebenarnya, bukan angka target.
 > - Jangan pasang teks yang masih berisi salah satu tanda di atas.
-> - Yang dipublikasikan hanya **Bagian A** dan **Bagian B**. **Bagian C** tidak dipublikasikan.
+> - Yang dipublikasikan hanya **Bagian A** dan teks dalam blok kutipan di **Bagian B**. Catatan pemasangan di
+>   Bagian B dan seluruh **Bagian C** tidak dipublikasikan.
 
 ---
 
@@ -29,7 +33,7 @@ Yang bertanggung jawab atas data Anda (pengendali data) adalah **[ISI: nama bada
 - Alamat: [ISI: alamat resmi]
 - Email untuk urusan data pribadi: [ISI: email]
 - Telepon/WhatsApp: [ISI: nomor resmi]
-- Petugas pelindungan data atau narahubung: [ISI: jabatan atau unit]
+- Petugas pelindungan data atau narahubung: [ISI: nama atau jabatan yang ditunjuk]
 
 ### 2. Data yang kami kumpulkan
 
@@ -40,13 +44,13 @@ Yang kami kumpulkan bergantung pada layanan yang Anda pakai.
 | Pendaftaran program | Nama, email, nomor HP, tempat dan tanggal lahir, jenis kelamin, profesi, instansi, alamat KTP dan domisili, pendidikan, nama sekolah, kode referral atau diskon |
 | Pembayaran dan faktur | Nomor pesanan, nominal, metode, status dan waktu bayar, bukti bayar, nomor kwitansi. Untuk faktur perusahaan: nama perusahaan, NPWP, alamat, email penagihan |
 | Sertifikasi kompetensi | NIK, tempat dan tanggal lahir, jenis kelamin, kewarganegaraan, alamat, pendidikan, data pekerjaan, tanda tangan, jawaban dan hasil asesmen |
-| Berkas persyaratan | Ijazah, surat pengalaman kerja, KTP, pas foto, CV |
+| Berkas persyaratan | Ijazah, surat pengalaman kerja, KTP, pas foto, CV, portofolio, formulir sertifikasi (APL-01/02) |
 | Belajar online | Kemajuan belajar, jawaban tes, nilai, tugas, sertifikat |
 | Akun | Nama, email, kata sandi (disimpan teracak satu arah), data profil yang Anda isi |
 | Chat WhatsApp | Nomor dan nama profil WhatsApp, isi pesan, lampiran (foto dan dokumen), waktu dan status pesan, catatan staf kami, nama, kota, dan keterangan lain yang Anda sampaikan, serta asal iklan bila Anda datang dari iklan |
 | Formulir minat, iklan, pelatihan in-house, kontak | Nama, nomor telepon, instansi, email, isi pesan |
 | Testimoni dan dokumentasi | Nama, jabatan, perusahaan, foto, video, isi testimoni |
-| Orang tua atau wali (peserta di bawah 18 tahun) | [ISI: hapus baris ini bila bagian 12 opsi (a) dipilih] Nama, hubungan, kontak |
+| Orang tua atau wali (peserta di bawah 18 tahun) | Nama, hubungan, nomor telepon, serta tanggal konfirmasi persetujuan dan petugas yang mencatatnya |
 | Data teknis | Alamat IP, jenis perangkat dan peramban, cookie, catatan aktivitas di website dan aplikasi |
 
 Jangan mengirim PIN, kata sandi, atau nomor kartu lewat chat atau pesan. Kata sandi hanya diisi di halaman
@@ -56,6 +60,8 @@ daftar atau masuk aplikasi kami, dan pembayaran online diisi di halaman Midtrans
 
 - Langsung dari Anda (formulir, chat, berkas yang Anda unggah, pendaftaran di kantor atau lokasi).
 - Dari lembaga, perusahaan, atau sekolah yang mendaftarkan Anda.
+- Data orang tua atau wali: dari peserta yang mencantumkannya saat mendaftar, dan dari konfirmasi kami kepada
+  orang tua atau wali.
 - Dari formulir iklan kami.
 - Dari aplikasi kami sendiri (misalnya data sertifikat dari aplikasi sertifikasi atau belajar diteruskan ke
   website).
@@ -75,6 +81,7 @@ Bila data Anda kami terima dari pihak lain, pemberitahuan ini kami sampaikan kep
 | Pembukuan, pajak, dan pelaporan yang diwajibkan | Kewajiban hukum |
 | Menjaga keamanan sistem dan mencegah penyalahgunaan | Kepentingan yang sah |
 | Promosi program, publikasi testimoni dan foto | Persetujuan Anda |
+| Pendaftaran, pembayaran, pelatihan, dan sertifikasi peserta di bawah 18 tahun | Persetujuan orang tua atau wali (bagian 12) |
 | Mengukur dan menayangkan iklan (Meta Pixel dan Conversions API [BILA AKTIF: serta Google Ads dan Google Analytics]) | [ISI: dasar pemrosesan, ditentukan bersama pemeriksa] |
 
 Kami **tidak menjual** data pribadi Anda dan tidak memakai isi chat WhatsApp Anda untuk iklan pihak lain.
@@ -113,8 +120,8 @@ di layanan Google, dan di sistem Meta dan Telegram. Website, LMS, dan LSP dijala
 [ISI: negara]; sistem keuangan di [ISI: negara]; layanan chat di [ISI: negara].
 
 - **Tujuannya:** menjalankan layanan, menghubungkan sistem, mengirim pesan, dan menyimpan cadangan.
-- **Dasar pengiriman:** [ISI: negara tujuan setara / pengaman yang mengikat (sebut instrumennya) /
-  persetujuan Anda].
+- **Dasar pengiriman:** pengaman yang mengikat, yaitu perjanjian pemrosesan data dengan penyedia yang memproses
+  data untuk kami.
 - **Pengamanan yang kami pakai:** koneksi terenkripsi (HTTPS); cadangan server integrasi dienkripsi sebelum
   dikirim ke Google Drive; akses dibatasi untuk petugas yang berwenang.
 - **Risikonya:** pelindungan data di negara lain bisa berbeda dengan di Indonesia. Untuk menguranginya, kami
@@ -129,14 +136,29 @@ persetujuan berhenti saat persetujuan Anda tarik. Sesudah itu data hanya disimpa
 | Data | Masa simpan |
 |---|---|
 | Log teknis server integrasi yang memuat alamat IP | Paling lama 90 hari |
-| Catatan aktivitas website (termasuk alamat IP) | Paling lama 1 tahun; catatan masuk akun 180 hari |
-| Log teknis server website, LMS, dan LSP | [ISI: masa simpan] |
+| Log aplikasi website dan LMS (termasuk alamat IP pengunjung) | [BELUM TAYANG: 14 hari] |
+| Log akses server website dan LMS di penyedia hosting | [BELUM TAYANG: paling lama 90 hari] |
+| Catatan masuk akun website dan LMS (waktu, alamat IP, perangkat) | [BELUM TAYANG: 180 hari] |
+| Catatan aktivitas dan perubahan data di website dan LMS (termasuk tindakan admin) | [BELUM TAYANG: 365 hari] |
+| Log teknis dan catatan masuk LSP | [ISI: masa simpan] |
 | Log teknis layanan chat | [ISI: masa simpan] |
 | Catatan peristiwa antarsistem (server integrasi) | Paling lama 12 bulan; isi rinciannya dikosongkan setelah 90 hari. Pengecualian: catatan kegagalan disimpan terpisah; isinya dikosongkan setelah masalahnya selesai dan umur catatan lewat 90 hari, dan catatannya belum dihapus otomatis |
-| Isi chat dan lampiran WhatsApp | [ISI: masa simpan] |
-| Data pendaftaran, pelatihan, sertifikasi, dan berkas persyaratan | [ISI: masa simpan per jenis data] |
-| Data pendaftar yang batal dan data dari formulir iklan | [ISI: masa simpan] |
-| Dokumen keuangan | Selama diwajibkan peraturan pajak dan pembukuan: [ISI: jumlah tahun, setelah dikonfirmasi konsultan pajak] |
+| Data inti peserta, riwayat pelatihan, dan nomor sertifikat | [BELUM TAYANG: 10 tahun sejak kelas atau sertifikasi terakhir] |
+| Berkas persyaratan sertifikasi (KTP, ijazah, surat pengalaman kerja, foto, CV, portofolio, APL-01/02) | [BELUM TAYANG: 5 tahun sejak asesmen, atau lebih lama bila ketentuan LSP atau BNSP mewajibkan] |
+| Berkas persyaratan pelatihan non-sertifikasi | [BELUM TAYANG: 1 tahun sejak kelas selesai] |
+| Data pendaftar yang batal atau tidak membayar | [BELUM TAYANG: 12 bulan sejak pendaftaran terakhir] |
+| Data calon peserta dari iklan yang tidak menjadi peserta | [BELUM TAYANG: 12 bulan sejak kontak terakhir] |
+| Isi chat WhatsApp peserta | [BELUM TAYANG: 2 tahun sejak pesan terakhir] |
+| Isi chat WhatsApp bila tidak menjadi peserta | [BELUM TAYANG: 12 bulan sejak pesan terakhir] |
+| Lampiran dokumen identitas yang dikirim lewat chat | [BELUM TAYANG: 90 hari sejak diterima, setelah dipindahkan ke sistem pendaftaran] |
+| Lampiran lain yang dikirim lewat chat (selain dokumen identitas) | [ISI: masa simpan] |
+| Bukti persetujuan | [BELUM TAYANG: selama data yang disetujui masih disimpan] |
+| Data orang tua atau wali dan catatan konfirmasinya | [BELUM TAYANG: selama data peserta terkait masih disimpan] |
+| Dokumen keuangan (invoice, kwitansi, jurnal) | [BELUM TAYANG: 10 tahun sejak akhir tahun buku; arsip resminya disimpan di Indonesia] |
+| Akun dan data profil | [ISI: masa simpan] |
+| Testimoni, foto, dan video | [ISI: masa simpan] |
+| Jawaban tes, tugas, dan lembar asesmen | [ISI: masa simpan] |
+| Data dari formulir minat, formulir kontak, dan pelatihan in-house | [ISI: masa simpan] |
 | Cadangan server integrasi | Terhapus bergilir; paling lama sekitar 13 bulan |
 | Cadangan sistem lain | [ISI: masa simpan] |
 
@@ -182,8 +204,13 @@ meminta dilayani staf.]
 
 ### 12. Peserta di bawah 18 tahun
 
-[ISI: pilih satu — (a) Layanan pendaftaran kami hanya untuk usia 18 tahun ke atas. (b) Peserta di bawah
-18 tahun wajib mendapat persetujuan orang tua atau wali, dengan cara: …]
+Peserta di bawah 18 tahun dapat mendaftar dengan persetujuan orang tua atau wali:
+
+- Formulir pendaftaran meminta nama, hubungan, dan nomor telepon orang tua atau wali.
+- Tim admisi kami mengonfirmasi persetujuan ke orang tua atau wali lewat WhatsApp, lalu mencatat tanggal dan
+  petugasnya.
+- Pendaftaran ditahan sampai orang tua atau wali setuju.
+- Untuk rombongan sekolah, persetujuan orang tua atau wali dikumpulkan oleh sekolah.
 
 Bila Anda memerlukan pendampingan atau bentuk penjelasan lain karena disabilitas, hubungi kami.
 
@@ -247,13 +274,15 @@ dan pilihan pengguna **direkam** (siapa, kapan, versi teks, kotak mana).
 
 > ☐ Saya bersedia dihubungi lewat WhatsApp atau email tentang program dan promo Trilogika Edutama.
 
-**Wajib bila peserta di bawah 18 tahun (hanya bila bagian 12 opsi (b) dipilih):**
+**Wajib bila peserta di bawah 18 tahun:**
 
 > ☐ Saya orang tua/wali peserta, sudah membaca [Pemberitahuan Privasi]([ISI: tautan]), dan setuju data peserta
 > diproses untuk pendaftaran, pembayaran, pelatihan, dan sertifikasi, serta dapat diproses dan disimpan di
 > luar Indonesia.
 
-Untuk kotak wali: rekam nama, hubungan, dan kontak wali, lalu pastikan lewat kontak itu.
+Untuk kotak wali: form meminta nama, hubungan, dan nomor orang tua/wali. Centang di form belum cukup:
+pendaftaran ditahan sampai admisi mengonfirmasi ke wali lewat WhatsApp dan mencatat tanggal serta petugasnya.
+Untuk rombongan sekolah, persetujuan wali dikumpulkan sekolah.
 
 ### B2. Kalimat pemberitahuan pada pesan pembuka WhatsApp
 
@@ -277,6 +306,7 @@ Dipakai saat testimoni atau foto diambil; tidak tercentang sejak awal dan direka
 ### C1. Syarat sebelum dipasang
 
 Kalimat di Bagian A dan B baru benar bila hal berikut sudah dipastikan. Bila belum, ubah kalimatnya.
+Tenggat pemasangan di website utama, LSP, LMS, dan layanan chat: **16 Januari 2027** (D-77).
 
 | No. | Yang harus sudah benar | Terkait |
 |---|---|---|
@@ -285,17 +315,22 @@ Kalimat di Bagian A dan B baru benar bila hal berikut sudah dipastikan. Bila bel
 | 3 | Cadangan server integrasi ke Google Drive sudah berjalan di produksi dan terenkripsi | A5, A6 |
 | 4 | Penghapusan cadangan lama di Google Drive sudah aktif (Apps Script, `UJI_COBA = false`; di repo masih `true`) | A7 |
 | 5 | Pembersihan berkala berjalan: `00-housekeeping` dan cron pemangkas log website | A7 |
-| 6 | Dasar pengiriman untuk tiap penyedia di luar negeri sudah ditetapkan pemeriksa | A6 |
+| 6 | Tiap penyedia di luar negeri di bagian 5 (Hostinger, Google, Meta, Halo AI, penyedia hosting dan email, Telegram, penyedia AI bila aktif) punya perjanjian pemrosesan data dan satu catatan penilaian transfer, disimpan pemilik di luar repo, dan sudah dinilai pemeriksa (D-77 butir 3) | A6 |
 | 7 | Form website utama, LSP, dan LMS memasang B1 (menggantikan kotak persetujuan lama) dan merekam pilihan; testimoni yang tayang punya bukti B3 | B1, B3 |
 | 8 | B2 terpasang di layanan chat yang aktif | B2 |
-| 9 | Bila A12 opsi (a): form yang meminta tanggal lahir menolak usia di bawah 18 tahun, jalur lain meminta pernyataan usia. Bila (b): verifikasi wali berjalan | A12 |
+| 9 | Verifikasi wali lewat WhatsApp berjalan dan tercatat (D-77 butir 4): tiap jalur pendaftaran mengetahui usia pendaftar (termasuk daftar akun LMS dan LSP serta lewat Google), form website utama, LSP, dan LMS meminta data wali, dan pendaftaran di bawah 18 tahun ditahan sampai wali setuju. Bukti persetujuan wali (teks, versi, dan jawabannya) disimpan dan bisa ditunjukkan, tidak ikut terhapus bersama chat, termasuk untuk rombongan sekolah (D-77 butir 1) | A2, A12, B1 |
 | 10 | Petugas dan prosedur akses, salinan, perbaikan, dan pembatasan dalam 3 x 24 jam siap (target di layanan chat diselaraskan) | A13 |
 | 11 | Prosedur hapus atau samarkan data, termasuk catatan percakapan, sudah ada | A13 |
-| 12 | Ada cara menyampaikan pemberitahuan kepada orang yang datanya diterima dari pihak lain | A3 |
+| 12 | Ada cara menyampaikan pemberitahuan kepada orang yang datanya diterima dari pihak lain, termasuk orang tua atau wali | A3 |
 | 13 | Halaman privasi website diganti (bukan ditambah) dengan Bagian A; LMS dan LSP memuat atau menautkan teks yang sama | Semua |
+| 14 | Masa simpan tiap kategori hanya boleh ditayangkan setelah penghapusannya benar-benar berjalan, otomatis atau manual terjadwal dengan petugas dan catatan pelaksanaan, termasuk salinan di penyedia (misalnya Halo AI dan Google Drive). Yang belum berjalan ditulis sesuai keadaan saat itu, bukan angka target (D-79). Termasuk arsip log akses cPanel: mati atau terhapus paling lama 90 hari (D-78) | A7 |
+| 15 | Masa simpan berkas persyaratan sertifikasi sudah dikonfirmasi manajer mutu LSP (D-79) | A7 |
+| 16 | Dokumen keuangan tersimpan di Indonesia: lokasi server sistem keuangan dipastikan, atau ada salinan arsip resmi di Indonesia (D-79) | A5, A7 |
 
-Syarat lain dan catatan untuk pemeriksa dipegang pemilik di luar repo. Jangan pasang sebelum semuanya
-dinyatakan terpenuhi.
+No. 14 sampai 16 hanya menahan penayangan angka di bagian 7, bukan pemasangan bagian lain.
+
+Syarat lain dan catatan untuk pemeriksa dipegang pemilik di luar repo. Selain no. 14 sampai 16, jangan pasang
+sebelum semua syarat dinyatakan terpenuhi.
 
 ### C2. Teks tambahan — pasang hanya saat fiturnya menyala
 
@@ -327,7 +362,7 @@ periksa masa simpannya sebelum diaktifkan.
 |---|---|
 | Data pendaftaran, pembayaran, Midtrans | repo website utama: `app/Http/Requests/StoreRegistrationRequest.php`, `app/Actions/Checkout/RequestSnapToken.php` |
 | Data sertifikasi dan berkas | repo website utama dan LSP: migrasi `user_data`, `data_sertifikasis`, `GuestController` |
-| Retensi log website | repo website utama: `app/Console/Kernel.php`, `config/activitylog.php` |
+| Retensi log website | repo website utama: `app/Console/Kernel.php`, `config/activitylog.php`, `config/logging.php` |
 | Halaman publik (sertifikat, surat) | repo website utama: `SertifikatPublicController.php`, `SuratPublicController.php`, `resources/views/certificates/validasi.blade.php` |
 | Meta Pixel | repo website utama: `config/tracking.php`, `app/Helpers/MetaPixelHelper.php`, `docs/LOG-DEPLOY-PRODUKSI.md` |
 | Login Google | repo website utama dan LSP: `SocialiteController.php`, `routes/web.php` |
@@ -336,5 +371,6 @@ periksa masa simpannya sebelum diaktifkan.
 | Halo AI, payload TE One 30 hari | repo TE One: `AGENTS.md` §1, `src/modules/whatsapp-adapter/inbound-store.ts`, `docs/decisions.md` (D-18) |
 | Server integrasi, retensi, cadangan | repo ini: `docs/KEPUTUSAN.md` (D-02, D-34, D-43, D-47, D-58, D-65, D-67), `db/migrations/`, `infra/scripts/backup.sh`, `infra/apps-script/retensi-backup.gs` |
 | Telegram dan IP tersamar | repo ini: `infra/scripts/alert-blokir.sh` |
+| Peserta di bawah 18 tahun, masa simpan, dasar transfer | repo ini: `docs/KEPUTUSAN.md` (D-77 sampai D-79). Keputusan; penerapannya di aplikasi belum diperiksa |
 
 Pemeriksaan dilakukan dari kode dan dokumen repo, **tidak** dari server produksi.

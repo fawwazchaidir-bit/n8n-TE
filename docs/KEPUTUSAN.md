@@ -277,6 +277,85 @@ Lokasi VPS, URL heartbeat, dan data lintas negara, 27 Des 2026. Disalin dari ins
   "sebelum kredensial asli pertama dimasukkan ke n8n" di D-32 **tidak berlaku lagi**.
   Bagian lain D-32 tetap: gate Fase 0 mensyaratkan owner ber-2FA.
 
+## Keputusan Fase B-0 (D-77 sampai D-79)
+
+Disahkan pemilik 1 Jan 2027, dengan D-77 butir 4 diganti teks pemilik. Disalin dari "Instruksi
+Developer Fase B-0" revisi v1.4. Teks privasi tetap diperiksa pemeriksa UU PDP sebelum dipasang.
+
+### D-77: penyesuaian D-67 terhadap PP 33/2026
+
+PP 33/2026 (peraturan pelaksana UU PDP) berlaku 16 Januari 2027, sebelum integrasi go-live. Teks
+privasi disusun langsung mengikuti PP ini, bukan hanya UU PDP. D-67 diperluas menjadi:
+
+1. **Persetujuan terpisah dan terbukti.** Kotak persetujuan tidak boleh digabung dengan syarat dan
+   ketentuan, dan bukti persetujuan harus bisa ditunjukkan. Desain B1 (kotak terpisah, tidak
+   tercentang, pilihan direkam dengan versi teks) sudah sesuai dan menjadi wajib.
+2. **Isi pemberitahuan lengkap:** identitas pengendali dan narahubung pelindungan data, sumber data,
+   dasar dan tujuan pemrosesan, kategori data, pihak ketiga, masa retensi per kategori (D-79),
+   pengamanan, dan rincian transfer ke luar negeri.
+3. **Transfer ke luar negeri** (VPS Malaysia, Google Drive, Meta, penyedia AI bila aktif). Lembaga
+   PDP yang menilai kesetaraan negara tujuan belum terbentuk, jadi dasar pengiriman memakai
+   pengaman: perjanjian pemrosesan data dengan setiap penyedia (Hostinger, Google, dan lainnya) dan
+   satu catatan penilaian transfer per penyedia. Keduanya disimpan pemilik di luar repo. Tabel C1
+   ditambah butir ini.
+4. **Data anak (teks pemilik, 1 Jan 2027):** "Pendaftaran daring tidak dibatasi 18 tahun ke atas.
+   Untuk peserta di bawah 18 tahun, form meminta nama, hubungan, dan nomor orang tua/wali. Admisi
+   mengonfirmasi ke wali lewat WhatsApp, lalu mencatat tanggal dan petugasnya. Pendaftaran ditahan
+   sampai wali setuju. Untuk rombongan sekolah, persetujuan wali dikumpulkan sekolah." Akibatnya di
+   draf privasi: bagian 12 memakai opsi (b), kotak persetujuan wali di B1 dipakai, dan syarat C1
+   no. 9 menjadi "verifikasi wali lewat WhatsApp berjalan dan tercatat".
+5. **Narahubung pelindungan data** ditunjuk dan namanya atau jabatannya tercantum di pemberitahuan.
+   Apakah Trilogika wajib menunjuk pejabat pelindungan data secara formal dinilai pemeriksa UU PDP.
+
+**Tenggat (masukan auditor, revisi v1.3):** Web utama, LSP, LMS, dan layanan chat sudah
+mengumpulkan data sekarang, jadi tenggat pemasangan teks privasi dan kotak persetujuan di
+kanal-kanal itu adalah 16 Januari 2027, bukan go-live integrasi. Pemilik menjadwalkan pemeriksa
+UU PDP dan mengisi `[ISI: …]` minggu ini. Teks tambahan yang baru benar setelah fiturnya menyala
+(TE One, asisten AI, integrasi pembayaran) tetap mengikuti bagian C2 draf.
+
+Paket aplikasi untuk butir 4: W-8 (Web utama), L8-8 (LMS), dan S-1 (LSP, di dokumen Paket Retensi &
+Data Wali). Ketiganya meminta data wali untuk peserta di bawah 18 tahun dan menahan proses sampai
+admisi mencatat konfirmasi wali. Target sebelum 16 Januari 2027.
+
+### D-78: umur log website dan LMS
+
+| Jenis log | Masa simpan | Alasan |
+| --- | --- | --- |
+| Log aplikasi dan server (termasuk IP pengunjung) | 14 hari (aplikasi), paling lama 90 hari (log akses server di hosting) | Sama dengan standar server integrasi (D-34) |
+| Log autentikasi (login, IP, perangkat) | 180 hari | Menyelidiki akses tidak sah ke akun |
+| Log aktivitas admin | 365 hari | Jejak perubahan data dan uang oleh admin |
+
+Log akses bawaan cPanel (raw access log) tidak boleh diarsipkan tanpa batas: pemilik hosting
+memastikan arsipnya mati atau terhapus paling lama 90 hari. Developer LMS memeriksa dan menyamakan
+angka yang sama di repo LMS lewat paket terpisah.
+
+### D-79: masa simpan data pendaftaran dan chat
+
+| Kategori data | Masa simpan | Dihitung sejak |
+| --- | --- | --- |
+| Data inti peserta, riwayat pelatihan, nomor sertifikat | 10 tahun | Kelas atau sertifikasi terakhir |
+| Berkas persyaratan sertifikasi (KTP, ijazah, foto, CV, portofolio, APL-01/02) | 5 tahun, atau lebih lama bila ketentuan LSP/BNSP mewajibkan | Asesmen. Dikonfirmasi manajer mutu LSP |
+| Berkas persyaratan pelatihan non-sertifikasi | 1 tahun | Kelas selesai |
+| Pendaftar batal atau tidak membayar | 12 bulan | Pendaftaran terakhir |
+| Lead iklan yang tidak menjadi peserta | 12 bulan | Kontak terakhir |
+| Isi chat WhatsApp peserta | 2 tahun | Pesan terakhir |
+| Isi chat WhatsApp lead yang tidak menjadi peserta | 12 bulan | Pesan terakhir |
+| Lampiran dokumen identitas yang dikirim lewat chat | 90 hari, setelah dipindah ke sistem pendaftaran | Diterima |
+| Bukti persetujuan | Selama data yang disetujui masih disimpan | - |
+| Data orang tua/wali (nama, hubungan, nomor) dan catatan konfirmasinya (tanggal, petugas) | Selama data peserta terkait masih disimpan | Ikut data peserta |
+| Dokumen keuangan (invoice, kwitansi, jurnal) | 10 tahun, disimpan di Indonesia | Akhir tahun buku |
+
+- UU KUP Pasal 28 ayat (11) mewajibkan dokumen dasar pembukuan disimpan 10 tahun di Indonesia.
+  Lokasi server FMS perlu dipastikan. Bila FMS tidak di Indonesia, perlu salinan arsip resmi yang
+  tersimpan di Indonesia. Salinan event di server integrasi Malaysia bukan dokumen pembukuan.
+- Penegakan masa simpan (penghapusan otomatis) dikerjakan per aplikasi dalam paket terpisah.
+- Angka 10 tahun untuk data inti peserta adalah keputusan bisnis (verifikasi sertifikat, penerbitan
+  ulang, riwayat alumni), bukan kewajiban hukum, dan boleh dipersingkat.
+- Syarat di tabel C1 draf privasi (masukan auditor, revisi v1.3): masa simpan sebuah kategori baru
+  boleh ditayangkan di pemberitahuan privasi setelah penghapusannya benar-benar berjalan, baik
+  otomatis maupun manual terjadwal dengan petugas dan catatan pelaksanaan. Kategori yang
+  penghapusannya belum berjalan ditulis sesuai kenyataan saat itu, bukan angka target.
+
 ## Gate keluar Fase 0
 
 **Disetujui pemilik pada 28 Des 2026.** Versi yang berjalan di produksi saat gate disetujui:
