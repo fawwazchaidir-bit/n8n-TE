@@ -50,7 +50,7 @@ Yang kami kumpulkan bergantung pada layanan yang Anda pakai.
 | Chat WhatsApp | Nomor dan nama profil WhatsApp, isi pesan, lampiran (foto dan dokumen), waktu dan status pesan, catatan staf kami, nama, kota, dan keterangan lain yang Anda sampaikan, serta asal iklan bila Anda datang dari iklan |
 | Formulir minat, iklan, pelatihan in-house, kontak | Nama, nomor telepon, instansi, email, isi pesan |
 | Testimoni dan dokumentasi | Nama, jabatan, perusahaan, foto, video, isi testimoni |
-| Orang tua atau wali (peserta di bawah 18 tahun) | Nama, hubungan, nomor telepon, serta tanggal konfirmasi persetujuan dan petugas yang mencatatnya |
+| Orang tua atau wali (peserta di bawah 18 tahun) | Nama, hubungan, nomor telepon, serta jawaban persetujuan, tanggal konfirmasi, dan petugas yang mencatatnya |
 | Data teknis | Alamat IP, jenis perangkat dan peramban, cookie, catatan aktivitas di website dan aplikasi |
 
 Jangan mengirim PIN, kata sandi, atau nomor kartu lewat chat atau pesan. Kata sandi hanya diisi di halaman
@@ -281,7 +281,8 @@ dan pilihan pengguna **direkam** (siapa, kapan, versi teks, kotak mana).
 > luar Indonesia.
 
 Untuk kotak wali: form meminta nama, hubungan, dan nomor orang tua/wali. Centang di form belum cukup:
-pendaftaran ditahan sampai admisi mengonfirmasi ke wali lewat WhatsApp dan mencatat tanggal serta petugasnya.
+pendaftaran ditahan sampai admisi mengonfirmasi ke wali lewat WhatsApp (pesan B4) dan mencatat tanggal serta
+petugasnya.
 Untuk rombongan sekolah, persetujuan wali dikumpulkan sekolah.
 
 ### B2. Kalimat pemberitahuan pada pesan pembuka WhatsApp
@@ -298,6 +299,41 @@ Dipakai saat testimoni atau foto diambil; tidak tercentang sejak awal dan direka
 
 > ☐ Saya setuju nama, jabatan, perusahaan, foto atau video, dan testimoni saya ditampilkan di website dan media
 > sosial Trilogika Edutama. Persetujuan ini dapat saya tarik kapan saja.
+
+### B4. Pesan WhatsApp konfirmasi orang tua atau wali
+
+Dikirim admisi untuk tiap pendaftar di bawah 18 tahun (bagian 12, C1 no. 9), kecuali rombongan sekolah yang
+persetujuan walinya dikumpulkan sekolah. `{…}` diisi admisi untuk tiap pesan; `[ISI: …]` diisi pemilik sekali.
+
+> Halo Bapak/Ibu {nama wali}, kami dari Trilogika Edutama.
+>
+> {nama peserta} mendaftar program {nama program} dan mencantumkan Bapak/Ibu sebagai orang tua/wali. Karena
+> usianya di bawah 18 tahun, pendaftarannya baru kami lanjutkan setelah Bapak/Ibu setuju.
+>
+> Yang kami minta persetujuannya: data peserta tersebut diproses untuk pendaftaran, pembayaran, pelatihan, dan
+> sertifikasi, serta dapat diproses dan disimpan di luar Indonesia.
+>
+> Nama, nomor, dan jawaban Bapak/Ibu kami simpan sebagai bukti. Sebelum menjawab, mohon baca Pemberitahuan
+> Privasi kami, termasuk cara menarik persetujuan: [ISI: tautan]
+>
+> Mohon balas SETUJU atau TIDAK SETUJU. Bila tidak setuju, pendaftaran tidak kami lanjutkan. Bila Bapak/Ibu
+> bukan orang tua atau walinya, mohon beri tahu kami.
+>
+> Versi teks: [ISI: nomor versi]
+
+Catatan untuk admisi:
+
+- Kirim dari nomor resmi ke nomor wali yang dicantumkan saat mendaftar. Bila nomornya sama dengan nomor
+  peserta, minta nomor wali yang lain.
+- Bila wali bertanya dulu, jawab, lalu minta balasan SETUJU atau TIDAK SETUJU.
+- Simpan di data pendaftaran, bukan hanya di chat: tangkapan layar pesan ini dan balasan wali (nomor dan
+  waktunya terlihat), tanggal konfirmasi, nama petugas, dan versi teks.
+- Bila penerima menjawab bukan orang tua atau walinya: jangan kirim keterangan lain tentang peserta, jangan
+  pakai nomor itu lagi, dan minta nomor wali yang benar.
+- Tanpa jawaban atau TIDAK SETUJU: pendaftaran tetap ditahan.
+- Promo, testimoni, dan foto tidak dimintakan lewat pesan ini.
+- Lewat layanan chat berbasis WhatsApp Business Platform, pesan pertama ke wali harus memakai template yang
+  disetujui Meta. Daftarkan teks ini sebagai template, dengan `{…}` diganti `{{1}}` sampai `{{3}}`.
 
 ---
 
@@ -318,10 +354,10 @@ Tenggat pemasangan di website utama, LSP, LMS, dan layanan chat: **16 Januari 20
 | 6 | Tiap penyedia di luar negeri di bagian 5 (Hostinger, Google, Meta, Halo AI, penyedia hosting dan email, Telegram, penyedia AI bila aktif) punya perjanjian pemrosesan data dan satu catatan penilaian transfer, disimpan pemilik di luar repo, dan sudah dinilai pemeriksa (D-77 butir 3) | A6 |
 | 7 | Form website utama, LSP, dan LMS memasang B1 (menggantikan kotak persetujuan lama) dan merekam pilihan; testimoni yang tayang punya bukti B3 | B1, B3 |
 | 8 | B2 terpasang di layanan chat yang aktif | B2 |
-| 9 | Verifikasi wali lewat WhatsApp berjalan dan tercatat (D-77 butir 4): tiap jalur pendaftaran mengetahui usia pendaftar (termasuk daftar akun LMS dan LSP serta lewat Google), form website utama, LSP, dan LMS meminta data wali, dan pendaftaran di bawah 18 tahun ditahan sampai wali setuju. Bukti persetujuan wali (teks, versi, dan jawabannya) disimpan dan bisa ditunjukkan, tidak ikut terhapus bersama chat, termasuk untuk rombongan sekolah (D-77 butir 1) | A2, A12, B1 |
+| 9 | Verifikasi wali lewat WhatsApp (pesan B4) berjalan dan tercatat (D-77 butir 4): tiap jalur pendaftaran mengetahui usia pendaftar (termasuk daftar akun LMS dan LSP serta lewat Google), form website utama, LSP, dan LMS meminta data wali, dan pendaftaran di bawah 18 tahun ditahan sampai wali setuju. Bukti persetujuan wali (teks, versi, dan jawabannya) disimpan dan bisa ditunjukkan, tidak ikut terhapus bersama chat, termasuk untuk rombongan sekolah (D-77 butir 1) | A2, A12, B1, B4 |
 | 10 | Petugas dan prosedur akses, salinan, perbaikan, dan pembatasan dalam 3 x 24 jam siap (target di layanan chat diselaraskan) | A13 |
 | 11 | Prosedur hapus atau samarkan data, termasuk catatan percakapan, sudah ada | A13 |
-| 12 | Ada cara menyampaikan pemberitahuan kepada orang yang datanya diterima dari pihak lain, termasuk orang tua atau wali | A3 |
+| 12 | Ada cara menyampaikan pemberitahuan kepada orang yang datanya diterima dari pihak lain, termasuk orang tua atau wali | A3, B4 |
 | 13 | Halaman privasi website diganti (bukan ditambah) dengan Bagian A; LMS dan LSP memuat atau menautkan teks yang sama | Semua |
 | 14 | Masa simpan tiap kategori hanya boleh ditayangkan setelah penghapusannya benar-benar berjalan, otomatis atau manual terjadwal dengan petugas dan catatan pelaksanaan, termasuk salinan di penyedia (misalnya Halo AI dan Google Drive). Yang belum berjalan ditulis sesuai keadaan saat itu, bukan angka target (D-79). Termasuk arsip log akses cPanel: mati atau terhapus paling lama 90 hari (D-78) | A7 |
 | 15 | Masa simpan berkas persyaratan sertifikasi sudah dikonfirmasi manajer mutu LSP (D-79) | A7 |
