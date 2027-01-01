@@ -92,6 +92,42 @@ begin
 end
 $$;
 
+-- B0-1: hitungan penolakan. catat_tolak menambah baris jam ini; ringkasan memuat 24 jam penuh
+-- sebelum jam ini.
+do $$
+declare
+  awal bigint;
+begin
+  select coalesce(sum(jumlah), 0) into awal from rejection_counts
+  where source = 'uji' and jam = date_trunc('hour', now());
+  perform catat_tolak('uji', 'NUMBER_TOO_LARGE');
+  perform catat_tolak('uji', 'NUMBER_TOO_LARGE');
+  assert (select sum(jumlah) = awal + 2 from rejection_counts
+    where source = 'uji' and jam = date_trunc('hour', now())), 'hitungan jam ini';
+
+  insert into rejection_counts (jam, code, source, jumlah) values
+    (date_trunc('hour', now()) - interval '1 hour', 'UJI', 'uji', 2),
+    (date_trunc('hour', now()) - interval '24 hours', 'UJI', 'uji', 3),
+    (date_trunc('hour', now()) - interval '25 hours', 'UJI', 'uji', 100);
+  assert (select jumlah = 5 from ringkasan_tolak() where code = 'UJI' and source = 'uji'), 'jendela 24 jam';
+  assert not exists (select 1 from ringkasan_tolak() where source = 'uji' and code = 'NUMBER_TOO_LARGE'
+    and jumlah >= awal + 2), 'jam berjalan tidak ikut';
+end
+$$;
+
+-- B0-1: rejection_counts hanya memuat angka per jam. Kolom lain (isi badan, IP, dan sebagainya)
+-- atau kolom yang hilang harus menggagalkan uji ini.
+do $$
+declare
+  kolom text;
+begin
+  select string_agg(attname, ',' order by attname collate "C") into kolom
+  from pg_attribute
+  where attrelid = 'public.rejection_counts'::regclass and attnum > 0 and not attisdropped;
+  assert kolom = 'code,jam,jumlah,source', 'kolom rejection_counts: ' || coalesce(kolom, '(kosong)');
+end
+$$;
+
 -- Klien: aktif, daftar IP (alamat dan CIDR), IP tidak terbaca.
 do $$
 begin

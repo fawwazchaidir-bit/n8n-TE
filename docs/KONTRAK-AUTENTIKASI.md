@@ -85,7 +85,7 @@ boleh dipakai untuk kunci `intk_`.
 
 ## Badan: amplop event v1
 
-JSON UTF-8, paling besar 1.000.000 byte. Field di luar daftar ini ditolak (422).
+JSON UTF-8, paling besar **262.144 byte (256 KiB)**. Field di luar daftar ini ditolak (422).
 
 | Field | Wajib | Aturan |
 | --- | --- | --- |
@@ -102,9 +102,11 @@ paling dalam 32 tingkat, dihitung dari amplop sebagai tingkat 1, termasuk nilai 
 yang ditulis ganda. Angka harus bisa disimpan Postgres (`jsonb`), dan angka berpangkat
 (misalnya `1e5`) pangkatnya paling besar 30, ke atas maupun ke bawah.
 
-**ID, bilangan bulat di atas 9007199254740991, dan desimal dengan lebih dari 15 angka penting
-dikirim sebagai string.** Sebagai angka JSON, nilainya bisa dibulatkan diam-diam di konsumen
-dan retry.
+**Angka yang nilai mutlaknya di atas 9007199254740991 (2^53 - 1) ditolak** (422
+`NUMBER_TOO_LARGE`), di mana pun letaknya di dalam badan dan bagaimana pun ditulis (bulat,
+desimal, atau berpangkat seperti `1e20`). **ID dan bilangan sebesar itu dikirim sebagai
+string.** Desimal dengan lebih dari 15 angka penting juga sebaiknya string: sebagai angka JSON
+nilainya bisa dibulatkan diam-diam di konsumen dan retry.
 
 Contoh ada di [`samples/`](../samples/). Semua data contoh fiktif.
 
@@ -116,7 +118,9 @@ Contoh ada di [`samples/`](../samples/). Semua data contoh fiktif.
 | 200 `{"status":"duplicate"}` | `event_id` itu sudah pernah diterima | Selesai, jangan kirim lagi |
 | 401 | Kunci tidak dikenal atau tidak aktif, IP tidak diizinkan, tanda tangan salah, timestamp kedaluwarsa, nonce dipakai ulang, atau ada query | **Jangan diulang tanpa perbaikan.** 20 kali 401 dalam 10 menit memblokir IP pengirim 1 jam (D-14) |
 | 403 | `source` kunci tidak sama dengan alamat, atau kunci tanpa scope `events:write` | Perbaiki konfigurasi |
+| 413 `{"status":"too_large","code":"ENVELOPE_TOO_LARGE"}` | Badan lebih dari 262.144 byte. Dari pintu masuk jawabannya 413 tanpa badan | Perkecil isi. Jangan diulang apa adanya |
 | 415 | `Content-Type` bukan `application/json` | Perbaiki cara kirim |
+| 422 `{"status":"invalid","code":"NUMBER_TOO_LARGE"}` | Ada angka di atas 9007199254740991 | Kirim sebagai string. Jangan diulang apa adanya |
 | 422 | Amplop tidak sah, atau `Idempotency-Key` berbeda dengan `event_id` | Perbaiki isi. Jangan diulang apa adanya |
 | 404 | Router `source` itu belum dipasang, atau workflownya dimatikan di n8n | Kirim lagi nanti dengan `event_id` yang sama |
 | 503 | Router `source` itu sedang dimatikan lewat `config` | Kirim lagi nanti |
@@ -140,7 +144,10 @@ jalan, percobaan berikutnya dijawab 200 `duplicate`, dan itu aman.
 
 - Hanya HTTP/1.1.
 - Badan terkompresi ditolak (415).
-- Badan paling besar 1.000.000 byte (413). **Sebagian klien tidak melihat jawaban 413**:
+- Badan paling besar 262.144 byte (413). **Sebagian klien tidak melihat jawaban 413**:
   sambungan diputus selagi badan masih dikirim. Perlakukan sambungan yang putus saat
   mengirim badan besar sebagai 413, jangan diulang terus.
-- Kirim dengan `Content-Length`.
+- **Wajib `Content-Length`.** Badan tanpa itu (`Transfer-Encoding: chunked`) dijawab 411.
+- Penolakan `ENVELOPE_TOO_LARGE` dan `NUMBER_TOO_LARGE` dari router tidak disimpan dan tidak
+  memicu alert; jumlahnya muncul di ringkasan harian. Tanda tangan tetap diperiksa lebih dulu,
+  kecuali batas ukuran di pintu masuk yang berlaku sebelum n8n.

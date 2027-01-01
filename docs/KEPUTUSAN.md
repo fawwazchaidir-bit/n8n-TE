@@ -1,6 +1,7 @@
 # Log Keputusan
 
-Sumber: "Instruksi Developer Fase 0 — Infrastruktur Integrasi n8n" (24 Des 2026), termasuk revisi v1.1 sampai v1.10.
+Sumber: "Instruksi Developer Fase 0 — Infrastruktur Integrasi n8n" (24 Des 2026), termasuk revisi v1.1 sampai v1.10,
+dan "Instruksi Developer Fase B-0" revisi v1.1 (D-71 sampai D-76).
 Hanya sesi perencana dan pemilik yang mengubah keputusan.
 
 ## Keputusan dan asumsi
@@ -260,6 +261,29 @@ Lokasi VPS, URL heartbeat, dan data lintas negara, 27 Des 2026. Disalin dari ins
 | D-66 | URL heartbeat backup sempat terlihat di tangkapan layar | Tidak diganti, keputusan pemilik 27 Des 2026. Risiko yang diterima: orang yang tahu URL itu bisa mengirim heartbeat palsu dan menutupi backup yang gagal. Alert kegagalan dari `backup.sh` sendiri tetap berjalan sebagai pengaman kedua |
 
 **D-67 (27 Des 2026):** data peserta nantinya diproses di VPS Malaysia dan backup-nya disimpan di Google Drive. Karena itu, sebelum konsumen pertama dengan data asli, pemberitahuan privasi dan persetujuan di form pendaftaran wajib menyebut bahwa data dapat diproses dan disimpan di luar Indonesia, dan teksnya diperiksa pihak yang paham UU PDP. Butir ini masuk daftar syarat fase B.
+
+## Keputusan revisi v1.11 (D-68 sampai D-70)
+
+Jawaban PR #18 (F0-9), 28 Des 2026. Disalin dari instruksi Fase 0 revisi v1.11.
+
+| Kode | Hal | Keputusan |
+| --- | --- | --- |
+| D-68 | PR #18 no. 1: angka baru F0-9 | Disetujui semuanya |
+| D-69 | PR #18 no. 2: kunci age klasik | Diterima sampai age di server mendukung kunci pascakuantum. Ditinjau saat pengerasan sebelum go-live fase B |
+| D-70 | PR #18 no. 3: jalur tanpa Shared drive dihapus | Disetujui. D-64 menetapkan service account sebagai satu-satunya identitas server, sehingga D-62 tidak berlaku lagi |
+
+## Keputusan Fase B-0 revisi v1.1 (D-71 sampai D-76)
+
+Disahkan pemilik, 1 Jan 2027. Jawaban audit PR #21 (B0-1) dan PR #22 (B0-6).
+
+| Kode | Hal | Keputusan |
+| --- | --- | --- |
+| D-71 | PR #21 no. 1: kiriman tanpa Content-Length ditolak 411 | Disetujui. Kontrak autentikasi mewajibkan Content-Length untuk semua pengirim. Klien HTTP Web utama (Laravel), LMS (Laravel), FMS, dan TE One (Node fetch dengan badan string) mengirimnya secara bawaan. Tetap diuji di UAT tiap aplikasi sebelum router dinyalakan |
+| D-72 | PR #21 no. 2: penolakan 413 dari Caddy tidak masuk ringkasan harian | Disetujui. Banjir 413 ditangani rate limit B0-3, dan jejaknya tetap ada di log akses |
+| D-73 | PR #21 no. 3: peninjauan kunci age (D-69) | Disetujui masuk B0-5, sebagai dokumen tinjauan ketiga docs/tinjauan/B0-5-AGE.md |
+| D-74 | PR #21 no. 4: rejection_counts tanpa retensi | Disetujui, dengan syarat tabel hanya memuat jam, sumber, kode, dan jumlah: tanpa IP, key ID, atau isi permintaan. Syarat ini dikunci uji |
+| D-75 | PR #21 no. 5: uji staging dijalankan dari container n8n | Disetujui, dengan syarat skrip memanggil URL publik staging (lewat Caddy), bukan alamat internal, supaya 411 dan 413 di pintu masuk ikut teruji. Rahasia dibaca dari environment container, keluaran hanya kode jawaban per kasus |
+| D-76 | PR #22: sisa kode ui-avatars.com di LMS | Temuan diterima. Hasil periksa kode: baris itu berada di dalam komentar HTML di layouts/classroom.blade.php, jadi browser tidak memanggil ui-avatars.com. Tetapi Blade tetap mencetak nama peserta di sumber halaman, dan baris itu bisa aktif lagi bila komentarnya dibuka. Dihapus lewat paket LMS L8-7 (dokumen instruksi LMS). Teks privasi tidak perlu menyebut ui-avatars.com |
 
 ## Keputusan pemilik di luar tabel
 
@@ -931,4 +955,34 @@ Usulan developer, disetujui perencana lewat D-59.
 | Batas tunggu pembuktian hasil impor | 180 detik |
 | Batas waktu `git fetch` | 60 detik |
 | Kode alert di grup | `[DRIFT]` |
+
+## Catatan developer B0-1
+
+Validasi amplop, menegakkan D-57 (batas 256 KB) dan syarat angka di atas 2^53 (D-51c).
+
+- "256 KB" dipakai sebagai 262.144 byte (256 KiB), sesuai uji yang diminta instruksi B-0. Di
+  Caddy ditulis `256KiB`, karena `256KB` berarti 256.000 byte. Batas "1 MB" (D-33) untuk
+  `/webhook/*` tidak berlaku lagi.
+- **Badan tanpa `Content-Length` sekarang ditolak 411**, apa pun jenisnya (dulu JSON, teks,
+  form, dan XML diterima, catatan F0-4). Untuk badan chunked, Caddy baru tahu ukurannya
+  sesudah 256 KiB pertama terkirim ke n8n, dan `request_buffers` tidak menahannya. Dengan
+  `Content-Length`, kelebihan ditolak 413 tanpa tersambung ke n8n.
+- Semua angka di atas 9007199254740991 ditolak, termasuk bentuk desimal dan berpangkat,
+  jadi `1e16` sampai `1e30` yang dulu diterima sekarang ditolak.
+- Caddy satu untuk kedua environment, jadi batas pintu masuk berlaku di staging dan produksi
+  begitu edge diperbarui.
+- Jumlah penolakan router disimpan per jam, sumber, dan kode di `rejection_counts`
+  (migrasi 0006). Ringkasan 07.00 memuat 24 jam penuh sebelumnya. Penolakan 413 di Caddy
+  tidak terhitung: hanya ada di log akses.
+
+### Angka dan pilihan B0-1 yang belum ditetapkan instruksi
+
+| Hal | Nilai |
+| --- | --- |
+| Badan jawaban router | `{"status":"too_large","code":"ENVELOPE_TOO_LARGE"}` dan `{"status":"invalid","code":"NUMBER_TOO_LARGE"}` |
+| Badan chunked di pintu masuk | 411 |
+| Satuan hitungan penolakan | Per jam; tanpa retensi (hanya angka, paling banyak beberapa baris per jam) |
+
+Sudah diputuskan: 411 untuk badan chunked (D-71), 413 dari Caddy tidak masuk ringkasan (D-72),
+dan hitungan penolakan tanpa retensi (D-74).
 

@@ -868,12 +868,11 @@ perintah_periksa() {
     cek "https://$domain/webhook/ = 403" http_harus 403 "https://$domain/webhook/"
     # Webhook yang belum ada dijawab 404 oleh n8n: bukti /webhook/* diteruskan.
     cek "https://$domain/webhook/uji-deploy sampai ke n8n (404)" http_harus 404 "https://$domain/webhook/uji-deploy"
-    # Kelebihan tanpa Content-Length tidak diperiksa di sini: untuk alamat yang belum
-    # terdaftar, n8n kadang sudah menjawab 404 sebelum batasnya terlampaui.
     url="https://$domain/webhook/uji-deploy"
-    cek "$domain: badan 999999 byte diteruskan (404)" badan_harus 404 "$url" 999999
-    cek "$domain: badan 1000001 byte ditolak (413)" badan_harus 413 "$url" 1000001
-    cek "$domain: 999999 byte tanpa Content-Length diteruskan (404)" badan_harus 404 "$url" 999999 tanpa-panjang
+    cek "$domain: badan 262144 byte diteruskan (404)" badan_harus 404 "$url" 262144
+    cek "$domain: badan 262145 byte ditolak (413)" badan_harus 413 "$url" 262145
+    cek "$domain: tanpa Content-Length, JSON ditolak (411)" \
+      badan_harus 411 "$url" 100 tanpa-panjang application/json
     cek "$domain: tanpa Content-Length, octet-stream ditolak (411)" \
       badan_harus 411 "$url" 100 tanpa-panjang application/octet-stream
     cek "$domain: tanpa Content-Length, multipart ditolak (411)" \

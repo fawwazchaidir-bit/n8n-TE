@@ -70,26 +70,22 @@
 	}
 	handle @diteruskan {
 		route {
-			# 1MB = 1.000.000 byte. Berlaku juga tanpa Content-Length (jawaban 413).
+			# 256 KiB = 262.144 byte (D-57). Ditulis KiB karena "KB" di Caddy berarti 1.000.
+			# Jawaban 413, sebelum tersambung ke n8n. lib-router memeriksa ulang.
 			request_body {
-				max_size 1MB
+				max_size 256KiB
 			}
 			# Badan terkompresi ditolak (415): n8n membukanya sampai 16 MB, sehingga batas
-			# 1 MB bisa dilewati dengan kiriman belasan KB.
+			# 256 KiB bisa dilewati dengan kiriman beberapa KB.
 			@terkompresi {
 				header Content-Encoding *
 				not vars_regexp {http.request.header.Content-Encoding} (?i)^identity$
 			}
 			respond @terkompresi 415
-			# Tanpa Content-Length, kelebihan baru ketahuan sesudah sebagian badan terkirim
-			# ke n8n. n8n membatalkannya hanya untuk jenis konten yang ia baca sampai habis.
-			# multipart bisa selesai lebih dulu dan jenis lain (mis. application/octet-stream)
-			# tidak ditunggu, jadi keduanya wajib memakai Content-Length (411).
-			@potong {
-				header Transfer-Encoding *
-				not vars_regexp {http.request.header.Content-Type} (?i)^(application/(json|xml|x-www-form-urlencoded)|text/(plain|xml))\s*(;[^,]*)?$
-			}
-			respond @potong 411
+			# Badan tanpa Content-Length (chunked) ditolak (411). Besarnya baru ketahuan sesudah
+			# sebagian badan terkirim ke n8n, jadi batas di atas tidak bisa ditegakkan sebelum n8n.
+			@tanpa_panjang header Transfer-Encoding *
+			respond @tanpa_panjang 411
 			# X-Forwarded-* sudah ditimpa Caddy. Dua header alamat lain dari klien dibuang.
 			reverse_proxy {args[0]} {
 				header_up -Forwarded

@@ -186,6 +186,74 @@ dc exec -T postgres psql -U integ_app -d integration -X -c "update failed_events
 Terakhir, di editor staging jalankan `00-daily-summary` sekali (tombol **Execute**):
 di grup harus muncul `[STAGING] RINGKASAN` berisi angka saja.
 
+## Uji batas amplop dan angka besar (B0-1)
+
+### Pasang di staging (di server)
+
+`<COMMIT>` adalah commit yang diaudit. Caddy satu untuk staging dan produksi, jadi batas baru
+di pintu masuk **langsung berlaku juga di produksi**, dan webhook terputus sebentar.
+
+```bash
+sudo git -C /opt/n8n-TE fetch origin && sudo git -C /opt/n8n-TE checkout --detach <COMMIT>
+```
+
+Perbarui Caddy dulu. Baris `GAGAL` soal **migrasi dan hak** (prod dan staging) wajar, karena
+database belum dimigrasi:
+
+```bash
+sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik edge
+```
+
+Lalu migrasi staging. Yang ini harus `HASIL: semua pemeriksaan lolos`:
+
+```bash
+sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik staging
+```
+
+Terakhir pasang workflow-nya; baris terakhir harus `Selesai: staging sama dengan workflows/ ...`:
+
+```bash
+sudo bash /opt/n8n-TE/infra/scripts/import-workflows.sh staging
+```
+
+Produksi tetap memakai workflow lama sampai PR di-merge ([runbook 04](04-promosi-workflow.md)).
+
+### Jalankan uji dari container n8n (di server)
+
+Uji dikirim dari container n8n staging ke **alamat publik** staging, jadi ikut melewati Caddy.
+Rahasia klien diturunkan di dalam container dari kunci induk; tidak ada rahasia yang disalin,
+diketik, atau dicetak. Klien uji dari bagian 5 harus sudah ada.
+
+```bash
+cd /opt/n8n-TE
+```
+
+```bash
+dc() { sudo docker compose --env-file /opt/n8n-TE/infra/instance/staging.conf -f /opt/n8n-TE/infra/docker-compose.yml "$@"; }
+```
+
+```bash
+dc exec -T n8n mkdir -p /tmp/tests && tar -C /opt/n8n-TE/tests -cf - fms1.js uji-b0-1.mjs | dc exec -T n8n tar -xf - -C /tmp/tests
+```
+
+```bash
+dc exec -T -e INTEG_KEY_ID="$(dc exec -T postgres psql -U integ_app -d integration -Atc "select key_id from api_clients where source = 'test' and active order by key_id limit 1")" -e INTEG_SECRET_VERSION="$(dc exec -T postgres psql -U integ_app -d integration -Atc "select secret_version from api_clients where source = 'test' and active order by key_id limit 1")" n8n node /tmp/tests/uji-b0-1.mjs https://n8n-staging.trilogikaedutama.id
+```
+
+Baris terakhir harus `HASIL: semua kasus sesuai`. Keluarannya hanya kode jawaban per kasus
+(D-75), tanpa rahasia, key id, atau IP, jadi aman ditempel ke PR. Tiap putaran menghasilkan satu jawaban 401 dari server
+sendiri, yang diabaikan fail2ban.
+
+Kalau yang muncul galat sambungan (server tidak bisa menghubungi alamatnya sendiri), **jangan**
+ganti alamatnya ke `http://127.0.0.1:5678`: itu melewati Caddy, sehingga batas di pintu masuk
+tidak teruji. Laporkan galatnya di PR.
+
+Lalu lihat hitungan penolakannya di server (harus `NUMBER_TOO_LARGE`, 3 per putaran):
+
+```bash
+dc exec -T postgres psql -U integ_app -d integration -X -c "select code, source, sum(jumlah) from rejection_counts group by 1, 2 order by 1, 2"
+```
+
 ## Bukti untuk PR
 
 1. Keluaran `periksa` (bagian 1).

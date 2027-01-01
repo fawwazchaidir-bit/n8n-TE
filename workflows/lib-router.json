@@ -128,7 +128,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Urutan (F0-6): tanda tangan dulu (401), lalu sumber dan scope (403), baru isi (422).\nconst asal = $('Mulai').first().json;\nconst v = $input.first().json;\nconst tolak = (status, jawaban) => [{ json: { simpan: false, status, jawaban, teruskan: false } }];\n\nif (v.sah !== true) return tolak(401, { status: 'unauthorized' });\nif (v.source !== asal.source || !Array.isArray(v.scopes) || !v.scopes.includes('events:write')) {\n  return tolak(403, { status: 'forbidden' });\n}\nif (asal.content_type.split(';')[0].trim().toLowerCase() !== 'application/json') {\n  return tolak(415, { status: 'unsupported_media_type' });\n}\n\n// Amplop event v1 (D-10). Diurai dari byte mentah yang sama dengan yang ditandatangani.\nconst tidakSah = (field) => tolak(422, { status: 'invalid', field });\nlet teks;\nlet amplop;\ntry {\n  teks = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.from(asal.body_b64, 'base64'));\n  amplop = JSON.parse(teks);\n} catch (galat) {\n  return tidakSah('body');\n}\nconst objek = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);\nif (!objek(amplop)) return tidakSah('body');\n\n// Yang disimpan dan diurai Postgres adalah teks mentah, bukan hasil JSON.parse: nilai kunci ganda\n// yang tertimpa tetap diurai, dan angka berpangkat dikembangkan penuh (1e-16000 menjadi 16 ribu\n// karakter). Jadi kedalaman dan pangkat diperiksa pada teksnya. Isi string dibuang dulu; aman dan\n// linear karena teksnya sudah terbukti JSON sah.\nconst MAKS_TINGKAT = 32;\nconst MAKS_PANGKAT = 30;\nconst kerangka = teks.replace(/\"[^\"\\\\]*(?:\\\\.[^\"\\\\]*)*\"/g, '\"\"');\nlet dalam = 0;\nfor (const c of kerangka) {\n  if (c === '{' || c === '[') {\n    if (++dalam > MAKS_TINGKAT) return tidakSah('body');\n  } else if (c === '}' || c === ']') dalam--;\n}\nfor (const [, pangkat] of kerangka.matchAll(/[0-9][eE][+-]?([0-9]+)/g)) {\n  if (Number(pangkat) > MAKS_PANGKAT) return tidakSah('body');\n}\n\n// Ditolak di sini supaya tidak menjadi galat database atau workflow: karakter nol, surrogate\n// tunggal, dan angka di luar jangkauan.\nconst RUSAK = /\\u0000|[\\uD800-\\uDBFF](?![\\uDC00-\\uDFFF])|(?<![\\uD800-\\uDBFF])[\\uDC00-\\uDFFF]/;\nconst antrean = [amplop];\nwhile (antrean.length) {\n  const x = antrean.pop();\n  if (typeof x === 'string') {\n    if (RUSAK.test(x)) return tidakSah('body');\n  } else if (typeof x === 'number') {\n    if (!Number.isFinite(x)) return tidakSah('body');\n  } else if (x !== null && typeof x === 'object') {\n    for (const [nama, nilai] of Object.entries(x)) {\n      if (RUSAK.test(nama)) return tidakSah('body');\n      antrean.push(nilai);\n    }\n  }\n}\n\nconst DIKENAL = ['event_id', 'event_type', 'event_version', 'source', 'occurred_at', 'correlation', 'data'];\nif (Object.getOwnPropertyNames(amplop).some((nama) => !DIKENAL.includes(nama))) return tidakSah('field_tidak_dikenal');\nconst punya = (nama) => Object.prototype.hasOwnProperty.call(amplop, nama);\nif (!punya('event_id') || typeof amplop.event_id !== 'string' || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(amplop.event_id)) return tidakSah('event_id');\nif (typeof amplop.event_type !== 'string' || !/^[a-z]+(\\.[a-z_]+)+$/.test(amplop.event_type)) return tidakSah('event_type');\nif (!Number.isInteger(amplop.event_version) || amplop.event_version < 1 || amplop.event_version > 2147483647) return tidakSah('event_version');\nif (amplop.source !== asal.source) return tidakSah('source');\n\n// ISO 8601 dengan offset, tanggal dan jamnya harus benar-benar ada.\nfunction waktuSah(t) {\n  const c = typeof t === 'string'\n    && /^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2}):(\\d{2})(\\.\\d{1,9})?(Z|[+-](\\d{2}):(\\d{2}))$/.exec(t);\n  if (!c) return false;\n  const [tahun, bulan, hari, jam, menit, detik] = c.slice(1, 7).map(Number);\n  const kabisat = (tahun % 4 === 0 && tahun % 100 !== 0) || tahun % 400 === 0;\n  const lama = [31, kabisat ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][bulan - 1];\n  return tahun >= 1 && bulan >= 1 && bulan <= 12 && hari >= 1 && hari <= lama\n    && jam <= 23 && menit <= 59 && detik <= 59\n    && (c[9] === undefined || (Number(c[9]) <= 15 && Number(c[10]) <= 59));\n}\nif (!waktuSah(amplop.occurred_at)) return tidakSah('occurred_at');\nif (punya('correlation') && !objek(amplop.correlation)) return tidakSah('correlation');\nif (!objek(amplop.data)) return tidakSah('data');\nif (asal.idempotency_key !== amplop.event_id) return tidakSah('idempotency_key');\n\nreturn [{ json: {\n  simpan: true,\n  event_id: amplop.event_id,\n  key_id: asal.key_id,\n  source: amplop.source,\n  event_type: amplop.event_type,\n  event_version: amplop.event_version,\n  occurred_at: amplop.occurred_at,\n  payload: teks,\n} }];\n"
+        "jsCode": "// Urutan (F0-6): tanda tangan dulu (401), lalu sumber dan scope (403), baru isi (413, 422).\nconst asal = $('Mulai').first().json;\nconst v = $input.first().json;\nconst tolak = (status, jawaban) => [{ json: { simpan: false, status, jawaban, teruskan: false } }];\n// B0-1: penolakan berkode dihitung untuk ringkasan harian (\"Catat tolak\"), tanpa alert.\nconst tolakDihitung = (status, jawaban) => [{ json: { ...tolak(status, jawaban)[0].json, kode_tolak: jawaban.code } }];\n\nif (v.sah !== true) return tolak(401, { status: 'unauthorized' });\nif (v.source !== asal.source || !Array.isArray(v.scopes) || !v.scopes.includes('events:write')) {\n  return tolak(403, { status: 'forbidden' });\n}\nif (asal.content_type.split(';')[0].trim().toLowerCase() !== 'application/json') {\n  return tolak(415, { status: 'unsupported_media_type' });\n}\n\n// Amplop event v1 (D-10). Diurai dari byte mentah yang sama dengan yang ditandatangani.\nconst tidakSah = (field) => tolak(422, { status: 'invalid', field });\n// Paling besar 256 KiB (D-57), lapis kedua sesudah Caddy.\nconst MAKS_BYTE = 262144;\nconst mentah = Buffer.from(asal.body_b64, 'base64');\nif (mentah.length > MAKS_BYTE) return tolakDihitung(413, { status: 'too_large', code: 'ENVELOPE_TOO_LARGE' });\nlet teks;\ntry {\n  teks = new TextDecoder('utf-8', { fatal: true }).decode(mentah);\n} catch (galat) {\n  return tidakSah('body');\n}\n\n// Angka yang nilai mutlaknya di atas 2^53 - 1 dibulatkan diam-diam oleh JavaScript di n8n dan\n// konsumen, jadi ditolak dari teks mentah, sebelum JSON.parse. Setiap string dilewati utuh, dan\n// yang dibandingkan digitnya, bukan hasil konversi. Nilai yang tertimpa kunci ganda ikut terbaca.\nconst BATAS_ANGKA = '9007199254740991';\nfunction lewatBatas(bulat, pecahan = '', pangkat = '0') {\n  const digit = bulat + pecahan;\n  const awal = digit.search(/[1-9]/);\n  if (awal < 0) return false;\n  // Banyak digit di depan koma sesudah pangkat diterapkan.\n  const panjang = bulat.length - awal + Number(pangkat);\n  if (panjang !== BATAS_ANGKA.length) return panjang > BATAS_ANGKA.length;\n  const inti = digit.slice(awal);\n  const depan = inti.slice(0, panjang).padEnd(panjang, '0');\n  return depan > BATAS_ANGKA || (depan === BATAS_ANGKA && /[1-9]/.test(inti.slice(panjang)));\n}\nconst POTONGAN = /\"[^\"\\\\]*(?:\\\\[\\s\\S][^\"\\\\]*)*\"?|(\\d+)(?:\\.(\\d+))?(?:[eE]([+-]?\\d+))?/g;\nfor (const [, bulat, pecahan, pangkat] of teks.matchAll(POTONGAN)) {\n  if (bulat !== undefined && lewatBatas(bulat, pecahan, pangkat)) {\n    return tolakDihitung(422, { status: 'invalid', code: 'NUMBER_TOO_LARGE' });\n  }\n}\n\nlet amplop;\ntry {\n  amplop = JSON.parse(teks);\n} catch (galat) {\n  return tidakSah('body');\n}\nconst objek = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);\nif (!objek(amplop)) return tidakSah('body');\n\n// Yang disimpan dan diurai Postgres adalah teks mentah, bukan hasil JSON.parse: nilai kunci ganda\n// yang tertimpa tetap diurai, dan angka berpangkat dikembangkan penuh (1e-16000 menjadi 16 ribu\n// karakter). Jadi kedalaman dan pangkat diperiksa pada teksnya. Isi string dibuang dulu; aman dan\n// linear karena teksnya sudah terbukti JSON sah.\nconst MAKS_TINGKAT = 32;\nconst MAKS_PANGKAT = 30;\nconst kerangka = teks.replace(/\"[^\"\\\\]*(?:\\\\.[^\"\\\\]*)*\"/g, '\"\"');\nlet dalam = 0;\nfor (const c of kerangka) {\n  if (c === '{' || c === '[') {\n    if (++dalam > MAKS_TINGKAT) return tidakSah('body');\n  } else if (c === '}' || c === ']') dalam--;\n}\nfor (const [, pangkat] of kerangka.matchAll(/[0-9][eE][+-]?([0-9]+)/g)) {\n  if (Number(pangkat) > MAKS_PANGKAT) return tidakSah('body');\n}\n\n// Ditolak di sini supaya tidak menjadi galat database atau workflow: karakter nol, surrogate\n// tunggal, dan angka di luar jangkauan.\nconst RUSAK = /\\u0000|[\\uD800-\\uDBFF](?![\\uDC00-\\uDFFF])|(?<![\\uD800-\\uDBFF])[\\uDC00-\\uDFFF]/;\nconst antrean = [amplop];\nwhile (antrean.length) {\n  const x = antrean.pop();\n  if (typeof x === 'string') {\n    if (RUSAK.test(x)) return tidakSah('body');\n  } else if (typeof x === 'number') {\n    if (!Number.isFinite(x)) return tidakSah('body');\n  } else if (x !== null && typeof x === 'object') {\n    for (const [nama, nilai] of Object.entries(x)) {\n      if (RUSAK.test(nama)) return tidakSah('body');\n      antrean.push(nilai);\n    }\n  }\n}\n\nconst DIKENAL = ['event_id', 'event_type', 'event_version', 'source', 'occurred_at', 'correlation', 'data'];\nif (Object.getOwnPropertyNames(amplop).some((nama) => !DIKENAL.includes(nama))) return tidakSah('field_tidak_dikenal');\nconst punya = (nama) => Object.prototype.hasOwnProperty.call(amplop, nama);\nif (!punya('event_id') || typeof amplop.event_id !== 'string' || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(amplop.event_id)) return tidakSah('event_id');\nif (typeof amplop.event_type !== 'string' || !/^[a-z]+(\\.[a-z_]+)+$/.test(amplop.event_type)) return tidakSah('event_type');\nif (!Number.isInteger(amplop.event_version) || amplop.event_version < 1 || amplop.event_version > 2147483647) return tidakSah('event_version');\nif (amplop.source !== asal.source) return tidakSah('source');\n\n// ISO 8601 dengan offset, tanggal dan jamnya harus benar-benar ada.\nfunction waktuSah(t) {\n  const c = typeof t === 'string'\n    && /^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2}):(\\d{2})(\\.\\d{1,9})?(Z|[+-](\\d{2}):(\\d{2}))$/.exec(t);\n  if (!c) return false;\n  const [tahun, bulan, hari, jam, menit, detik] = c.slice(1, 7).map(Number);\n  const kabisat = (tahun % 4 === 0 && tahun % 100 !== 0) || tahun % 400 === 0;\n  const lama = [31, kabisat ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][bulan - 1];\n  return tahun >= 1 && bulan >= 1 && bulan <= 12 && hari >= 1 && hari <= lama\n    && jam <= 23 && menit <= 59 && detik <= 59\n    && (c[9] === undefined || (Number(c[9]) <= 15 && Number(c[10]) <= 59));\n}\nif (!waktuSah(amplop.occurred_at)) return tidakSah('occurred_at');\nif (punya('correlation') && !objek(amplop.correlation)) return tidakSah('correlation');\nif (!objek(amplop.data)) return tidakSah('data');\nif (asal.idempotency_key !== amplop.event_id) return tidakSah('idempotency_key');\n\nreturn [{ json: {\n  simpan: true,\n  event_id: amplop.event_id,\n  key_id: asal.key_id,\n  source: amplop.source,\n  event_type: amplop.event_type,\n  event_version: amplop.event_version,\n  occurred_at: amplop.occurred_at,\n  payload: teks,\n} }];\n"
       },
       "name": "Periksa isi",
       "type": "n8n-nodes-base.code",
@@ -305,13 +305,72 @@
     },
     {
       "parameters": {
-        "jsCode": "return $input.all();\n"
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "7d5a1c94-2f63-5a0b-8c1e-4b9e0d6a2f31",
+              "leftValue": "={{ Boolean($json.kode_tolak) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Dihitung?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1540,
+        140
+      ],
+      "id": "1f0c2b7e-5b0a-5d2e-9a41-6c2f8d3b9a10"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select catat_tolak($1, $2)",
+        "options": {
+          "queryReplacement": "={{ [$('Mulai').first().json.source, $json.kode_tolak] }}"
+        }
+      },
+      "name": "Catat tolak",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1760,
+        200
+      ],
+      "credentials": {
+        "postgres": {
+          "id": null,
+          "name": "integ_app (Integration DB)"
+        }
+      },
+      "alwaysOutputData": true,
+      "id": "b3e9f4a2-8d17-5c6e-a0f5-2e7c1b4d9a58",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $('Periksa isi').all();\n"
       },
       "name": "Ditolak",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1540,
+        1980,
         140
       ],
       "id": "e436aaf6-baa3-5bed-8899-2dbba3fbb596"
@@ -402,7 +461,7 @@
         ],
         [
           {
-            "node": "Ditolak",
+            "node": "Dihitung?",
             "type": "main",
             "index": 0
           }
@@ -443,6 +502,35 @@
         [
           {
             "node": "Jawab gagal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dihitung?": {
+      "main": [
+        [
+          {
+            "node": "Catat tolak",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ditolak",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Catat tolak": {
+      "main": [
+        [
+          {
+            "node": "Ditolak",
             "type": "main",
             "index": 0
           }
