@@ -6,8 +6,9 @@
 
 ## Kesimpulan
 
-**Layak merge setelah m-1 diperbaiki.** 0 Blocker, 0 Mayor, 1 Minor. Isi lainnya sesuai
-instruksi, dan drafnya jujur soal hal yang belum pasti.
+**Audit ulang commit `78154e8` (1 Jan 2027): m-1 selesai, satu Minor baru (m-2).** 0 Blocker,
+0 Mayor. Merge menunggu m-2 dan keputusan D-77 sampai D-79 masuk ke draf, lihat bagian "Audit
+ulang". Bagian lain laporan ini ditulis untuk commit `5b7bf82`.
 
 **Koreksi:** versi awal laporan ini memuat temuan Mayor (M-1) soal `ui-avatars.com`. Temuan itu
 keliru dan sudah ditarik, lihat bagian Temuan.
@@ -65,5 +66,27 @@ pemilik mengisi `[ISI: …]`, pemeriksa menyetujui teks, perencana membuat paket
 dipasang dan diuji. Tenggatnya paling lambat bersamaan dengan go-live integrasi setelah tutup buku
 Januari 2027.
 
-Dari pertanyaan developer no. 1 sampai 3, yang belum dijawab: penyesuaian D-67, umur log website,
-dan masa simpan data pendaftaran serta chat.
+## Audit ulang commit `78154e8`
+
+| Hal | Hasil |
+| --- | --- |
+| m-1: Meta Pixel di halaman iklan LSP (bagian 5, 10, C3) | **Selesai**, bertanda BILA AKTIF |
+| Website mengirim nilai dan nomor pesanan ke Meta | Sesuai kode |
+| Masuk dengan akun Google di website dan LSP | Sesuai kode |
+| CI dan gitleaks | 6 pemeriksaan hijau, tidak ada temuan |
+
+**m-2 (Minor): masuk dengan akun GitHub di LSP tidak disebut.** Halaman daftar LSP punya tombol
+`/auth/github` (`resources/views/auth/register.blade.php`, dipastikan bukan komentar), dan rutenya
+menerima `google` dan `github`. Tambahkan GitHub ke baris login Google dengan tanda BILA AKTIF.
+Apakah fiturnya menyala di produksi tidak diperiksa.
+
+**Keputusan pemilik (1 Jan 2027) yang belum masuk draf:**
+
+- D-78 dan D-79 disahkan, begitu juga D-77 kecuali butir 4.
+- Pendaftaran daring tidak dibatasi 18 tahun ke atas. Peserta di bawah 18 tahun memakai
+  persetujuan orang tua atau wali yang dipastikan: opsi (b) bagian 12. Cara memastikannya menunggu
+  revisi perencana.
+- Masa simpan di bagian 7 masih `[ISI: …]`. Angkanya baru boleh ditayangkan setelah penghapusannya
+  berjalan, dan syarat itu perlu ditambahkan di C1.
+- Tenggat pemasangan teks menurut instruksi revisi v1.3 adalah 16 Januari 2027, menggantikan
+  tenggat di bagian sebelumnya.

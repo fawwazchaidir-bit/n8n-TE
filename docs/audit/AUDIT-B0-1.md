@@ -75,3 +75,11 @@ merge, developer perlu:
 3. mencatat keputusan di atas di `docs/KEPUTUSAN.md` dengan nomor dari perencana.
 
 Ketiganya hanya menyentuh uji dan dokumen, jadi langkah staging bisa jalan dengan commit ini.
+
+## Pemeriksaan commit `d1d70da` (1 Jan 2027)
+
+Ketiga hal di atas sudah dikerjakan: kolom tabel dikunci di `tests/db-f06.sql` dan dijalankan CI,
+runbook 06 memakai container n8n ke alamat publik tanpa menampilkan rahasia, dan D-71 sampai D-76
+tercatat. Perubahannya hanya pada uji dan dokumen, enam pemeriksaan CI hijau. Skrip uji versi baru
+dibaca dan lolos pemeriksaan sintaks, tetapi belum dijalankan auditor. Langkah staging sebaiknya
+memakai commit ini. Merge tinggal menunggu bukti staging.
