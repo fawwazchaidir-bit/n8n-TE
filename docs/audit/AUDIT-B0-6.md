@@ -6,8 +6,11 @@
 
 ## Kesimpulan
 
-**Perlu satu perbaikan sebelum merge.** 0 Blocker, 1 Mayor, 1 Minor. Isi lainnya sesuai
+**Layak merge setelah m-1 diperbaiki.** 0 Blocker, 0 Mayor, 1 Minor. Isi lainnya sesuai
 instruksi, dan drafnya jujur soal hal yang belum pasti.
+
+**Koreksi:** versi awal laporan ini memuat temuan Mayor (M-1) soal `ui-avatars.com`. Temuan itu
+keliru dan sudah ditarik, lihat bagian Temuan.
 
 Auditor memeriksa kecocokan dengan kode, bukan keabsahan hukumnya. Itu tetap tugas pemeriksa
 UU PDP.
@@ -25,26 +28,22 @@ Setelan di server produksi tidak diperiksa.
 | Data ke Meta dari LMS, dengan dan tanpa persetujuan cookie | Sesuai |
 | Retensi event, log kegagalan, dan cadangan server integrasi | Sesuai |
 | Halo AI dan payload TE One 30 hari | Sesuai |
-| Daftar pihak ketiga | **Kurang, lihat M-1 dan m-1** |
+| Daftar pihak ketiga | **Kurang, lihat m-1** |
 | Rahasia dan data pribadi di draf | Tidak ada |
 
 ## Temuan
 
-**M-1 (Mayor): nama peserta LMS dikirim ke pihak ketiga yang tidak disebut.** Halaman kelas LMS
-mengambil gambar avatar dari `ui-avatars.com` dengan nama peserta di alamatnya
-(`resources/views/layouts/classroom.blade.php`, baris 69). Draf bagian 5 menyebut penyedia
-komponen halaman hanya menerima alamat IP dan data peramban, jadi pernyataan itu tidak benar.
-
-Pilihan perbaikan:
-
-- **Disarankan:** LMS membuat avatar inisial sendiri, sehingga nama tidak keluar. Dikerjakan di
-  repo LMS. Di draf, tambahkan syarat ini ke Bagian C1.
-- Atau tambahkan `ui-avatars.com` ke tabel pihak ketiga, dengan data "nama".
+**M-1: ditarik.** Auditor semula menulis bahwa halaman kelas LMS mengirim nama peserta ke
+`ui-avatars.com`. Perencana menunjukkan barisnya berada di dalam komentar HTML, dan auditor sudah
+memastikannya di kode: browser tidak meminta gambar itu, jadi tidak ada data yang terkirim.
+Pernyataan di draf bagian 5 tidak salah. Nama peserta masih tercetak di sumber halamannya
+sendiri, dan baris itu dihapus lewat paket L8-7 di repo LMS.
 
 **m-1 (Minor): Meta Pixel di LSP tidak disebut.** Draf menulis Pixel dipakai "di website dan
 LMS". LSP juga memuatnya di halaman iklan `/meta/{link}`
 (`resources/views/layouts/meta.blade.php`). Tambahkan LSP di bagian 5 dan 10 serta di C3, atau
-tandai `[BILA AKTIF]` kalau halaman itu tidak dipakai lagi.
+tandai `[BILA AKTIF]` kalau halaman itu tidak dipakai lagi. Kode ini sudah dipastikan aktif, bukan
+komentar.
 
 ## Catatan untuk pemilik dan pemeriksa
 
@@ -58,11 +57,13 @@ tandai `[BILA AKTIF]` kalau halaman itu tidak dipakai lagi.
 - Merge PR ini tidak menyelesaikan D-67. Syarat itu baru selesai setelah teksnya disetujui dan
   terpasang di aplikasi.
 
-## Pendapat atas pertanyaan developer
+## Keputusan perencana (1 Jan 2027)
 
-1. **D-67 disesuaikan sesudah pemeriksa menilai: setuju.**
-2. **Log website disamakan ke 90 hari: diputuskan pemilik.** Lebih singkat lebih aman, tetapi
-   jejak audit admin ikut lebih pendek.
-3. **Masa simpan data pendaftaran dan chat: perlu paket tersendiri**, di repo aplikasinya.
-4. **Pemasangan kotak persetujuan: perlu penanggung jawab dan tenggat** di website utama, LSP,
-   dan LMS, sebelum data asli mengalir ke server integrasi.
+Kotak persetujuan dipasang developer tiap aplikasi, bukan sesi n8n: website utama dan LSP oleh
+developer website utama, LMS oleh developer LMS, teks pembuka WhatsApp oleh tim TE One. Urutannya:
+pemilik mengisi `[ISI: …]`, pemeriksa menyetujui teks, perencana membuat paket instruksi, lalu
+dipasang dan diuji. Tenggatnya paling lambat bersamaan dengan go-live integrasi setelah tutup buku
+Januari 2027.
+
+Dari pertanyaan developer no. 1 sampai 3, yang belum dijawab: penyesuaian D-67, umur log website,
+dan masa simpan data pendaftaran serta chat.

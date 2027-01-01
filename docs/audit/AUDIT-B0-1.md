@@ -6,9 +6,9 @@
 
 ## Kesimpulan
 
-**Layak dijalankan di staging.** 0 Blocker, 0 Mayor, 1 Minor. Merge menunggu dua hal: bukti
-dari server staging asli, dan jawaban perencana atas pertanyaan no. 1 (badan tanpa
-`Content-Length` ditolak 411).
+**Layak dijalankan di staging.** 0 Blocker, 0 Mayor, 1 Minor. Perencana sudah menjawab semua
+pertanyaan. Merge menunggu dua hal: bukti dari server staging asli, dan dua perubahan di bagian
+"Keputusan perencana".
 
 ## Fokus audit dari instruksi
 
@@ -57,11 +57,21 @@ tetap melewati alamat publik dan Caddy, tanpa rahasia yang tampil dan tanpa Node
 Cara ini sudah diuji dan 12 kasusnya sesuai. Instruksi menyebut "dari laptop", jadi perencana
 perlu menyetujui penggantinya. Tidak menahan merge.
 
-## Pendapat atas pertanyaan developer
+## Keputusan perencana (1 Jan 2027)
 
-1. **Badan tanpa `Content-Length` ditolak 411: setuju.** Tanpa aturan ini sebagian badan sudah
-   sampai ke n8n sebelum batasnya ketahuan. Pengirim wajib diberi tahu lewat kontrak, dan itu
-   sudah ditulis.
-2. **413 dari Caddy tidak masuk ringkasan: setuju.** Log akses cukup.
-3. **Peninjauan kunci age (D-69): usul masuk B0-5**, bersama tinjauan dump database.
-4. **`rejection_counts` tanpa retensi: setuju.** Isinya hanya angka per jam, sumber, dan kode.
+| Hal | Keputusan |
+| --- | --- |
+| Badan tanpa `Content-Length` ditolak 411 | Disetujui. Tiap aplikasi pengirim mengeceknya di UAT sebelum router dinyalakan |
+| 413 dari Caddy tidak masuk ringkasan | Disetujui |
+| Peninjauan kunci age (D-69) | Masuk B0-5 |
+| `rejection_counts` tanpa retensi | Disetujui, **dengan syarat** kolomnya hanya jam, sumber, kode, dan jumlah, dan syarat itu dikunci lewat uji |
+| Uji dari container n8n | Disetujui, **dengan syarat** memakai alamat publik staging |
+
+Isi tabel sekarang sudah memenuhi syarat, tetapi belum ada uji yang menguncinya. Jadi sebelum
+merge, developer perlu:
+
+1. menambah uji yang gagal kalau kolom `rejection_counts` bertambah atau berubah;
+2. mengganti langkah "Jalankan uji dari laptop" di runbook 06 (m-1);
+3. mencatat keputusan di atas di `docs/KEPUTUSAN.md` dengan nomor dari perencana.
+
+Ketiganya hanya menyentuh uji dan dokumen, jadi langkah staging bisa jalan dengan commit ini.
