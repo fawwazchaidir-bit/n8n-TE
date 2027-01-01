@@ -91,8 +91,9 @@ dan server integrasi yang menghubungkan sistem-sistem tersebut.
 | Midtrans | Memproses pembayaran online | Nama, email, nomor HP, alamat, program, nominal |
 | Meta — WhatsApp | Mengirim dan menerima pesan WhatsApp | Nomor, isi pesan dan lampiran |
 | Halo AI | Layanan chat WhatsApp yang kami pakai sekarang; riwayat lama dapat tetap tersimpan di sana | Nomor, nama, isi chat, lampiran. [ISI: apakah layanan ini menjawab otomatis dengan AI] |
-| Meta — Pixel dan Conversions API | Mengukur iklan di website dan LMS [BILA AKTIF: serta halaman iklan di aplikasi sertifikasi (LSP)] | Alamat IP, data peramban, cookie, program yang dilihat; dari LMS juga nilai dan kode transaksi, serta [BILA AKTIF: bila Anda menyetujui cookie, email, nomor HP, dan nama dalam bentuk teracak (hash) yang dapat dicocokkan Meta dengan akun Anda] |
+| Meta — Pixel dan Conversions API | Mengukur iklan di website dan LMS [BILA AKTIF: serta halaman iklan di aplikasi sertifikasi (LSP)] | Alamat IP, data peramban, cookie, alamat halaman yang dibuka, program yang dilihat, tanda bahwa pendaftaran atau formulir terkirim; dari website dan LMS juga nilai serta nomor atau kode transaksi. [BILA AKTIF: Dari LMS, bila Anda menyetujui cookie, juga email, nomor HP, dan nama dalam bentuk teracak (hash) yang dapat dicocokkan Meta dengan akun Anda] |
 | [BARIS BILA AKTIF] Google Ads dan Google Analytics | Mengukur iklan dan kunjungan | Alamat IP, data peramban, cookie, halaman, nilai dan nomor pesanan |
+| [BARIS BILA AKTIF] Google (masuk dengan akun Google) | Mendaftar atau masuk di website dan aplikasi sertifikasi | Alamat IP, data peramban, dan keterangan bahwa Anda masuk ke aplikasi kami |
 | Penyedia hosting website dan aplikasi: [ISI: nama dan negara] | Menjalankan website, LMS, dan LSP | Data yang tersimpan di aplikasi tersebut |
 | Penyedia server sistem keuangan: [ISI: nama dan negara] | Menjalankan sistem keuangan | Data pelanggan, faktur, dan pembayaran |
 | Hostinger (server di Malaysia) | Menjalankan server integrasi | Data yang diteruskan antarsistem, log teknis, dan cadangan mingguan server |
@@ -329,7 +330,8 @@ periksa masa simpannya sebelum diaktifkan.
 | Data sertifikasi dan berkas | repo website utama dan LSP: migrasi `user_data`, `data_sertifikasis`, `GuestController` |
 | Retensi log website | repo website utama: `app/Console/Kernel.php`, `config/activitylog.php` |
 | Halaman publik (sertifikat, surat) | repo website utama: `SertifikatPublicController.php`, `SuratPublicController.php`, `resources/views/certificates/validasi.blade.php` |
-| Meta Pixel | repo website utama: `config/tracking.php`, `docs/LOG-DEPLOY-PRODUKSI.md` |
+| Meta Pixel | repo website utama: `config/tracking.php`, `app/Helpers/MetaPixelHelper.php`, `docs/LOG-DEPLOY-PRODUKSI.md` |
+| Login Google | repo website utama dan LSP: `SocialiteController.php`, `routes/web.php` |
 | Meta Pixel di halaman iklan LSP | repo LSP: `routes/web.php` (`/meta/{link}`), `resources/views/layouts/meta.blade.php`, `resources/views/layouts/meta/fb_ads.blade.php` |
 | Sertifikat otomatis, banner cookie, Conversions API | repo LMS: `app/Services/CertificateService.php`, `app/Services/Tracking/MetaCapi.php`, `config/tracking.php` |
 | Halo AI, payload TE One 30 hari | repo TE One: `AGENTS.md` §1, `src/modules/whatsapp-adapter/inbound-store.ts`, `docs/decisions.md` (D-18) |
