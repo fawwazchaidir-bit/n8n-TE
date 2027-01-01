@@ -986,3 +986,35 @@ Validasi amplop, menegakkan D-57 (batas 256 KB) dan syarat angka di atas 2^53 (D
 Sudah diputuskan: 411 untuk badan chunked (D-71), 413 dari Caddy tidak masuk ringkasan (D-72),
 dan hitungan penolakan tanpa retensi (D-74).
 
+
+## Catatan developer B0-2
+
+Penyaring alert dan status `dead`, menegakkan D-51(a) dan D-51(b). Migrasi 0007 (berkas instruksi
+awal menyebut 0003, nomor yang sudah terpakai).
+
+- Alert memakai daftar izin, bukan penyamaran: hanya kepala pesan, nama workflow, `event_type`,
+  `event_id`, kode galat, dan jumlah kejadian, masing-masing diperiksa bentuknya. Ringkasan
+  harian satu-satunya yang memuat teks, dan isinya angka saja.
+- Karena alert tidak memuat isinya lagi, pesan galat **utuh** sekarang disimpan di
+  `failed_events` (dulu disamarkan sebelum disimpan). Akibatnya retensi D-47 ikut mengosongkan
+  kolom `error` baris `resolved` sesudah 90 hari, bukan hanya `payload`.
+- `dead` di `processed_events` hanya untuk klaim basi yang jatahnya habis atau yang kemudian
+  gagal. Pemulihannya `proses_ulang_dead`, hanya untuk `integ_owner`, dengan catatan wajib.
+- Aturan klaim D-12 dipindah dari SQL di node "Klaim" ke fungsi `klaim_event`. Aturannya sama,
+  ditambah cabang `dead`.
+- Alert Server (`monitor.sh`) tentang database juga hanya memuat kode; baris aslinya ada di
+  journal server.
+
+### Angka dan pilihan B0-2 yang belum ditetapkan instruksi
+
+| Hal | Nilai |
+| --- | --- |
+| Daftar kode galat | Di node "Susun alert" `00-error-handler`; arti tiap kode di runbook 05 |
+| Redaman `[DEAD]` | Per `event_id`, jadi tiap event dikabarkan |
+| Redaman `UNKNOWN` | Per pesan tanpa angka, email, dan kutipan, jadi galat tak dikenal yang berbeda dikabarkan sendiri-sendiri. Sidiknya saja yang memuat pesan itu |
+| Galat workflow yang dihitung di satu baris | Sama dengan penyaring lama (sebelum B0-2), di fungsi `bentuk_galat`: email, deretan angka, `=(...)`, kutipan 25 karakter atau lebih (nama tabel atau constraint dikecualikan), 300 karakter pertama |
+| Bagian pesan yang dicocokkan untuk kode galat dan pengelompokan | 4.000 karakter pertama, supaya pesan ratusan KB tidak membekukan task runner. Pesan yang disimpan tetap utuh |
+| Jatah yang dipakai klaim basi | `retry.max_attempts` (5), termasuk percobaan pertama |
+| Proses ulang | Hitungan percobaan tidak direset: satu kegagalan lagi langsung `dead` |
+| Bentuk isi alert | Nama workflow paling panjang 80 karakter, jenis event 100, awalan nama node yang dibuang 100 |
+| Baris galat database di journal | 300 karakter (dulu 150, dan dikirim ke Telegram) |

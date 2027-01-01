@@ -18,6 +18,12 @@ test('manifest memuat persis semua berkas workflow, dan ID = nama = nama berkas'
   }
 });
 
+test('nama workflow lolos pola alert, supaya tidak tampil sebagai "tidak dikenal"', () => {
+  // Pola yang sama dengan node "Susun alert" di 00-error-handler (D-51a).
+  assert.match(baca('00-error-handler.json'), /\[A-Za-z0-9 _\.-\]\{1,80\}/);
+  for (const w of MANIFEST) assert.match(w.id, /^[A-Za-z0-9 _.-]{1,80}$/, w.id);
+});
+
 test('berkas workflow tidak memuat data pemilik, pinData, atau ID kredensial', () => {
   for (const f of BERKAS) {
     const isi = JSON.parse(baca(f));

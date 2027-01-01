@@ -221,5 +221,140 @@ exception when insufficient_privilege then
 end
 $$;
 
+-- B0-2: klaim. Aturan D-12 tetap; klaim basi yang jatahnya habis menjadi dead, sekali.
+do $$
+declare
+  r record;
+  i int;
+  basi constant interval := interval '11 minutes';
+begin
+  insert into event_inbox (event_id, key_id, source, event_type, event_version, occurred_at, payload)
+  values ('UJI-KLAIM', 'intk_ffffffffffffffffffff', 'test', 'test.ping', 1, now(), '{"source":"test","event_type":"test.ping"}');
+  select * into r from klaim_event('staging', 'UJI-KLAIM', 'uji');
+  assert r.hasil = 'diklaim' and r.percobaan = 1, format('klaim pertama: %s', r);
+  assert (select hasil = 'sedang' from klaim_event('staging', 'UJI-KLAIM', 'uji')), 'klaim masih segar';
+  -- Eksekusi mati berulang: tiap klaim basi diambil lagi sampai retry.max_attempts (5).
+  for i in 2..5 loop
+    update processed_events set claimed_at = now() - basi where event_id = 'UJI-KLAIM';
+    select * into r from klaim_event('staging', 'UJI-KLAIM', 'uji');
+    assert r.hasil = 'diklaim' and r.percobaan = i, format('klaim %s: %s', i, r);
+  end loop;
+  assert (select status = 'received' from event_inbox where event_id = 'UJI-KLAIM');
+  update processed_events set claimed_at = now() - basi where event_id = 'UJI-KLAIM';
+  select * into r from klaim_event('staging', 'UJI-KLAIM', 'uji');
+  assert r.hasil = 'mati_baru' and r.percobaan = 5, format('jatah habis: %s', r);
+  assert (select status = 'dead' and processed_at is not null and attempts = 5
+    from processed_events where event_id = 'UJI-KLAIM'), 'processed_events dead';
+  assert (select count(*) = 1 and bool_and(status = 'dead' and attempts = 5 and next_attempt_at is null
+      and payload is not null and error like 'klaim basi sesudah 5 percobaan%')
+    from failed_events where event_id = 'UJI-KLAIM'), 'failed_events dead';
+  assert (select status = 'dispatched' and dispatched_at is not null from event_inbox
+    where event_id = 'UJI-KLAIM'), 'dispatcher tidak mengambil lagi';
+  -- Tidak kembali sendiri: bukan lewat klaim, retry, laporan gagal yang terlambat, atau
+  -- jatah yang dinaikkan.
+  update processed_events set claimed_at = now() - basi where event_id = 'UJI-KLAIM';
+  assert (select hasil = 'mati' from klaim_event('staging', 'UJI-KLAIM', 'uji')), 'klaim kedua';
+  update config set value = '50' where key = 'retry.max_attempts' and env = 'staging';
+  assert (select hasil = 'mati' from klaim_event('staging', 'UJI-KLAIM', 'uji')), 'jatah dinaikkan';
+  assert not exists (select 1 from ambil_ulang('staging') a where a.event_id = 'UJI-KLAIM'), 'retry';
+  assert (select status_akhir = 'dead' from catat_gagal('staging', 'UJI-KLAIM', 'uji', null, 'terlambat'));
+  perform catat_selesai('UJI-KLAIM', 'uji', 'skipped');
+  assert (select status = 'dead' from processed_events where event_id = 'UJI-KLAIM'), 'tetap dead';
+  assert (select bool_and(status = 'dead') from failed_events where event_id = 'UJI-KLAIM');
+  update config set value = '5' where key = 'retry.max_attempts' and env = 'staging';
+  -- Eksekusi lambat yang ternyata selesai menutupnya.
+  perform catat_selesai('UJI-KLAIM', 'uji', 'done');
+  assert (select status = 'done' from processed_events where event_id = 'UJI-KLAIM');
+  assert (select status = 'resolved' from failed_events where event_id = 'UJI-KLAIM');
+  assert (select hasil = 'sudah' from klaim_event('staging', 'UJI-KLAIM', 'uji'));
+end
+$$;
+
+-- B0-2: klaim basi saat retry berjalan menutup baris gagal yang sama, bukan membuat baru.
+do $$
+begin
+  insert into processed_events (event_id, consumer, status, claimed_at, attempts)
+  values ('UJI-RETRY-MATI', 'uji', 'processing', now() - interval '11 minutes', 5);
+  insert into failed_events (event_id, consumer, payload, error, attempts, status, next_attempt_at)
+  values ('UJI-RETRY-MATI', 'uji', '{}', 'galat sebelumnya', 2, 'retrying', now() - interval '1 minute');
+  assert (select hasil = 'mati_baru' from klaim_event('staging', 'UJI-RETRY-MATI', 'uji'));
+  assert (select count(*) = 1 and bool_and(status = 'dead' and attempts = 5
+      and error like E'galat sebelumnya\nklaim basi%')
+    from failed_events where event_id = 'UJI-RETRY-MATI');
+  -- Gagal biasa (bukan klaim basi) masih seperti D-12: diklaim lewat retry.
+  insert into processed_events (event_id, consumer, status, claimed_at, attempts)
+  values ('UJI-BIASA', 'uji', 'failed', now(), 1);
+  assert (select hasil = 'diklaim' and percobaan = 2 from klaim_event('staging', 'UJI-BIASA', 'uji'));
+  update processed_events set status = 'failed' where event_id = 'UJI-BIASA';
+  insert into failed_events (event_id, consumer, payload, status, next_attempt_at)
+  values ('UJI-BIASA', 'uji', '{}', 'pending', now() + interval '1 hour');
+  assert (select hasil = 'sedang' from klaim_event('staging', 'UJI-BIASA', 'uji')), 'menunggu jadwal';
+end
+$$;
+
+-- B0-2: proses ulang hanya untuk pemilik database.
+do $$
+begin
+  perform proses_ulang_dead(1, 'uji');
+  raise exception 'integ_app bisa memproses ulang';
+exception when insufficient_privilege then
+  null;
+end
+$$;
+
+-- B0-2: jumlah kejadian per alert.
+do $$
+declare
+  r record;
+begin
+  select * into r from catat_alert('staging', 'GAGAL', 'uji', 'sidik-hitung', 'pesan');
+  assert r.kirim and r.jumlah = 1, format('pertama: %s', r);
+  select * into r from catat_alert('staging', 'GAGAL', 'uji', 'sidik-hitung', 'pesan');
+  assert not r.kirim and r.jumlah = 2, format('diredam: %s', r);
+  perform catat_alert('staging', 'GAGAL', 'uji', 'sidik-hitung', 'pesan');
+  update alert_log set sent_at = now() - interval '16 minutes' where fingerprint = 'sidik-hitung';
+  select * into r from catat_alert('staging', 'GAGAL', 'uji', 'sidik-hitung', 'pesan');
+  assert r.kirim and r.jumlah = 3, format('sesudah jendela: 2 diredam + ini: %s', r);
+end
+$$;
+
+-- B0-2: pesan galat workflow disimpan utuh; yang hanya beda di bagian yang dulu disamarkan
+-- tetap satu baris, sedangkan kode status yang berbeda menjadi baris terpisah.
+do $$
+declare
+  pertama bigint;
+begin
+  pertama := catat_galat_workflow('00-uji2', 'tanggal 2027-01-01 untuk a@contoh.invalid, HP 0800-0000-0000, "nilai yang cukup panjang sekali"');
+  assert catat_galat_workflow('00-uji2', 'tanggal 2027-02-03 untuk b@contoh.invalid, HP 0800-1111-1111, "isi lain yang juga panjang sekali"') = pertama;
+  assert (select attempts = 2 and error like '%b@contoh.invalid, HP 0800-1111-1111%' from failed_events where id = pertama);
+  assert catat_galat_workflow('00-uji2', 'Request failed with status code 401')
+    <> catat_galat_workflow('00-uji2', 'Request failed with status code 503'), '401 dan 503 dipisah';
+  assert catat_galat_workflow('00-uji2', 'Key (id)=(5) sudah ada') = catat_galat_workflow('00-uji2', 'Key (id)=(977) sudah ada');
+  -- Nama tabel atau constraint berkutip membedakan, sepanjang apa pun namanya.
+  assert catat_galat_workflow('00-uji2', 'violates unique constraint "contact_links_global_contact_id_fkey"')
+    <> catat_galat_workflow('00-uji2', 'violates unique constraint "processed_events_event_id_consumer_pkey"');
+  assert catat_galat_workflow('00-uji2', 'column "id" is of type integer but expression is of type "text"')
+    <> catat_galat_workflow('00-uji2', 'column "id" cannot be cast automatically to the target type "text"');
+  -- Yang beda sesudah 300 karakter pertama tetap satu baris, seperti dulu.
+  assert catat_galat_workflow('00-uji2', repeat('a ', 200) || 'satu') = catat_galat_workflow('00-uji2', repeat('a ', 200) || 'dua');
+  -- Baris yang sudah ditandai selesai tidak dihitung lagi.
+  pertama := catat_galat_workflow('00-uji2', 'selesai lalu muncul lagi');
+  update failed_events set status = 'resolved', resolved_at = now() where id = pertama;
+  assert catat_galat_workflow('00-uji2', 'selesai lalu muncul lagi') <> pertama;
+end
+$$;
+
+-- B0-2: pesan galat baris resolved ikut dikosongkan sesudah 90 hari (D-47).
+do $$
+begin
+  insert into failed_events (event_id, consumer, payload, error, status, created_at) values
+    ('UJI-PESAN-TUA', 'uji', null, 'galat lama', 'resolved', now() - interval '91 days'),
+    ('UJI-PESAN-DEAD', 'uji', null, 'galat lama', 'dead', now() - interval '91 days');
+  perform bersihkan_data('staging');
+  assert (select error is null and payload_redacted_at is not null from failed_events where event_id = 'UJI-PESAN-TUA');
+  assert (select error = 'galat lama' from failed_events where event_id = 'UJI-PESAN-DEAD');
+end
+$$;
+
 rollback;
 \echo uji fungsi F0-6 lulus
