@@ -58,3 +58,23 @@ perbarui tabel runbook 05 dan baris itu di runbook 06.
 
 Lima penyimpangan yang dilaporkan di PR dapat diterima. Batasan "`[DEAD]` paling banyak sekali"
 juga dapat diterima, karena event itu tetap terlihat di ringkasan harian.
+
+## Tanggapan atas jawaban perencana (Instruksi B-0 revisi v1.5)
+
+D-81 dan D-82 sesuai pendapat di atas. **D-80 perlu diubah sebelum dikerjakan.** Cakupannya (semua
+baris, 90 hari) tepat, tetapi cara menyaringnya tidak mencapai tujuannya. `bentuk_galat` dari
+`d38b2d8` diuji di Postgres 16:
+
+| Yang diuji | Hasil |
+| --- | --- |
+| Nama fiktif dalam kutipan pendek, kutip tunggal, atau tanpa kutip | Tetap terbaca |
+| Email, deretan angka, kutipan panjang | Tersaring |
+| Disaring dua kali, 50.000 teks acak | 8.879 berubah lagi di putaran kedua. Syarat uji D-80 "penyaringan kedua tidak mengubah apa pun" tidak terpenuhi |
+| Baris `resolved` | Sekarang `error` dikosongkan setelah 90 hari. Dengan D-80 justru disimpan dalam bentuk yang masih bisa memuat nama |
+
+Fungsi itu dibuat untuk mengelompokkan galat yang sama, bukan untuk membuang data pribadi.
+
+Usul: setelah 90 hari, isi `error` di semua baris diganti satu kalimat tetap, misalnya
+`[pesan dihapus setelah 90 hari]`. Baris, workflow, konsumen, `event_id`, jumlah percobaan, dan
+waktunya tetap ada, dan kode galat yang pernah dikirim sebagai alert tetap ada di `alert_log`.
+Baris yang sudah berisi kalimat itu tidak diubah lagi.
