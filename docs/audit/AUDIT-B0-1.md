@@ -7,8 +7,8 @@
 ## Kesimpulan
 
 **Layak dijalankan di staging.** 0 Blocker, 0 Mayor, 1 Minor. Perencana sudah menjawab semua
-pertanyaan. Merge menunggu dua hal: bukti dari server staging asli, dan dua perubahan di bagian
-"Keputusan perencana".
+pertanyaan, dan perubahan yang diminta sudah selesai di commit `d1d70da` (termasuk m-1). Merge
+tinggal menunggu bukti dari server staging asli.
 
 ## Fokus audit dari instruksi
 
