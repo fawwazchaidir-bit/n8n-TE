@@ -81,10 +81,12 @@ Versi laporan sebelumnya (`m-2`) keliru menyebut tombol itu aktif.
 
 **Keputusan pemilik (1 Jan 2027) yang belum masuk draf:**
 
-- D-78 dan D-79 disahkan, begitu juga D-77 kecuali butir 4.
+- D-77, D-78, dan D-79 disahkan, dengan butir 4 D-77 diganti seperti di bawah.
 - Pendaftaran daring tidak dibatasi 18 tahun ke atas. Peserta di bawah 18 tahun memakai
-  persetujuan orang tua atau wali yang dipastikan: opsi (b) bagian 12. Cara memastikannya menunggu
-  revisi perencana.
+  persetujuan orang tua atau wali yang dipastikan: opsi (b) bagian 12. Form meminta nama, hubungan,
+  dan nomor wali. Admisi mengonfirmasi ke wali lewat WhatsApp serta mencatat tanggal dan
+  petugasnya. Pendaftaran ditahan sampai wali setuju. Untuk rombongan sekolah, sekolah yang
+  mengumpulkan persetujuannya.
 - Masa simpan di bagian 7 masih `[ISI: …]`. Angkanya baru boleh ditayangkan setelah penghapusannya
   berjalan, dan syarat itu perlu ditambahkan di C1.
 - Tenggat pemasangan teks menurut instruksi revisi v1.3 adalah 16 Januari 2027, menggantikan
