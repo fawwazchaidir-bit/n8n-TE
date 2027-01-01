@@ -6,9 +6,9 @@
 
 ## Kesimpulan
 
-**Audit ulang commit `78154e8` (1 Jan 2027): m-1 selesai, satu Minor baru (m-2).** 0 Blocker,
-0 Mayor. Merge menunggu m-2 dan keputusan D-77 sampai D-79 masuk ke draf, lihat bagian "Audit
-ulang". Bagian lain laporan ini ditulis untuk commit `5b7bf82`.
+**Audit ulang commit `78154e8` (1 Jan 2027): m-1 selesai, tidak ada temuan baru.** 0 Blocker,
+0 Mayor, 0 Minor terbuka. Merge menunggu keputusan D-77 sampai D-79 masuk ke draf, lihat bagian
+"Audit ulang". Bagian lain laporan ini ditulis untuk commit `5b7bf82`.
 
 **Koreksi:** versi awal laporan ini memuat temuan Mayor (M-1) soal `ui-avatars.com`. Temuan itu
 keliru dan sudah ditarik, lihat bagian Temuan.
@@ -72,13 +72,12 @@ Januari 2027.
 | --- | --- |
 | m-1: Meta Pixel di halaman iklan LSP (bagian 5, 10, C3) | **Selesai**, bertanda BILA AKTIF |
 | Website mengirim nilai dan nomor pesanan ke Meta | Sesuai kode |
-| Masuk dengan akun Google di website dan LSP | Sesuai kode |
+| Masuk dengan akun Google | Tombolnya aktif di website. Di LSP tombolnya dikomentari, rutenya masih ada. Tanda BILA AKTIF di draf sudah tepat |
 | CI dan gitleaks | 6 pemeriksaan hijau, tidak ada temuan |
 
-**m-2 (Minor): masuk dengan akun GitHub di LSP tidak disebut.** Halaman daftar LSP punya tombol
-`/auth/github` (`resources/views/auth/register.blade.php`, dipastikan bukan komentar), dan rutenya
-menerima `google` dan `github`. Tambahkan GitHub ke baris login Google dengan tanda BILA AKTIF.
-Apakah fiturnya menyala di produksi tidak diperiksa.
+**Catatan, bukan temuan:** rute LSP juga menerima login GitHub, tetapi tombolnya berada di dalam
+komentar Blade, jadi tidak tampil. Draf tidak perlu menyebutnya selama tombol itu tidak dibuka.
+Versi laporan sebelumnya (`m-2`) keliru menyebut tombol itu aktif.
 
 **Keputusan pemilik (1 Jan 2027) yang belum masuk draf:**
 
