@@ -91,7 +91,7 @@ dan server integrasi yang menghubungkan sistem-sistem tersebut.
 | Midtrans | Memproses pembayaran online | Nama, email, nomor HP, alamat, program, nominal |
 | Meta — WhatsApp | Mengirim dan menerima pesan WhatsApp | Nomor, isi pesan dan lampiran |
 | Halo AI | Layanan chat WhatsApp yang kami pakai sekarang; riwayat lama dapat tetap tersimpan di sana | Nomor, nama, isi chat, lampiran. [ISI: apakah layanan ini menjawab otomatis dengan AI] |
-| Meta — Pixel dan Conversions API | Mengukur iklan di website dan LMS | Alamat IP, data peramban, cookie, program yang dilihat; dari LMS juga nilai dan kode transaksi, serta [BILA AKTIF: bila Anda menyetujui cookie, email, nomor HP, dan nama dalam bentuk teracak (hash) yang dapat dicocokkan Meta dengan akun Anda] |
+| Meta — Pixel dan Conversions API | Mengukur iklan di website dan LMS [BILA AKTIF: serta halaman iklan di aplikasi sertifikasi (LSP)] | Alamat IP, data peramban, cookie, program yang dilihat; dari LMS juga nilai dan kode transaksi, serta [BILA AKTIF: bila Anda menyetujui cookie, email, nomor HP, dan nama dalam bentuk teracak (hash) yang dapat dicocokkan Meta dengan akun Anda] |
 | [BARIS BILA AKTIF] Google Ads dan Google Analytics | Mengukur iklan dan kunjungan | Alamat IP, data peramban, cookie, halaman, nilai dan nomor pesanan |
 | Penyedia hosting website dan aplikasi: [ISI: nama dan negara] | Menjalankan website, LMS, dan LSP | Data yang tersimpan di aplikasi tersebut |
 | Penyedia server sistem keuangan: [ISI: nama dan negara] | Menjalankan sistem keuangan | Data pelanggan, faktur, dan pembayaran |
@@ -160,6 +160,8 @@ meminta dilayani staf.]
 
 - Website dan aplikasi kami memakai cookie agar login dan formulir berjalan.
 - Website kami memakai **Meta Pixel** [BILA AKTIF: serta Google Ads dan Google Analytics] untuk mengukur iklan.
+  [BILA AKTIF: Halaman iklan di aplikasi sertifikasi (LSP) juga memakai Meta Pixel, yang mencatat kunjungan
+  begitu halaman dibuka dan saat formulir terkirim.]
   Anda dapat membatasinya lewat pengaturan cookie atau pemblokir pelacak di peramban Anda.
 - Di LMS, Anda dapat menolak cookie iklan lewat pilihan yang muncul. [ISI: pilih satu sesuai setelan
   produksi — (a) bila ditolak, tidak ada data yang dikirim ke Meta; (b) bila ditolak, data pembelian atau
@@ -290,6 +292,7 @@ Kalimat di Bagian A dan B baru benar bila hal berikut sudah dipastikan. Bila bel
 | 11 | Prosedur hapus atau samarkan data, termasuk catatan percakapan, sudah ada | A13 |
 | 12 | Ada cara menyampaikan pemberitahuan kepada orang yang datanya diterima dari pihak lain | A3 |
 | 13 | Halaman privasi website diganti (bukan ditambah) dengan Bagian A; LMS dan LSP memuat atau menautkan teks yang sama | Semua |
+| 14 | LMS di produksi tidak mengirim nama peserta ke ui-avatars.com. Di kode yang diperiksa, tag gambarnya ada di dalam komentar HTML sehingga tidak diambil peramban; pastikan versi yang tayang sama | A5 |
 
 Syarat lain dan catatan untuk pemeriksa dipegang pemilik di luar repo. Jangan pasang sebelum semuanya
 dinyatakan terpenuhi.
@@ -327,6 +330,7 @@ periksa masa simpannya sebelum diaktifkan.
 | Retensi log website | repo website utama: `app/Console/Kernel.php`, `config/activitylog.php` |
 | Halaman publik (sertifikat, surat) | repo website utama: `SertifikatPublicController.php`, `SuratPublicController.php`, `resources/views/certificates/validasi.blade.php` |
 | Meta Pixel | repo website utama: `config/tracking.php`, `docs/LOG-DEPLOY-PRODUKSI.md` |
+| Meta Pixel di halaman iklan LSP | repo LSP: `routes/web.php` (`/meta/{link}`), `resources/views/layouts/meta.blade.php`, `resources/views/layouts/meta/fb_ads.blade.php` |
 | Sertifikat otomatis, banner cookie, Conversions API | repo LMS: `app/Services/CertificateService.php`, `app/Services/Tracking/MetaCapi.php`, `config/tracking.php` |
 | Halo AI, payload TE One 30 hari | repo TE One: `AGENTS.md` §1, `src/modules/whatsapp-adapter/inbound-store.ts`, `docs/decisions.md` (D-18) |
 | Server integrasi, retensi, cadangan | repo ini: `docs/KEPUTUSAN.md` (D-02, D-34, D-43, D-47, D-58, D-65, D-67), `db/migrations/`, `infra/scripts/backup.sh`, `infra/apps-script/retensi-backup.gs` |
