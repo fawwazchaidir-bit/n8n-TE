@@ -293,7 +293,6 @@ Kalimat di Bagian A dan B baru benar bila hal berikut sudah dipastikan. Bila bel
 | 11 | Prosedur hapus atau samarkan data, termasuk catatan percakapan, sudah ada | A13 |
 | 12 | Ada cara menyampaikan pemberitahuan kepada orang yang datanya diterima dari pihak lain | A3 |
 | 13 | Halaman privasi website diganti (bukan ditambah) dengan Bagian A; LMS dan LSP memuat atau menautkan teks yang sama | Semua |
-| 14 | LMS di produksi tidak mengirim nama peserta ke ui-avatars.com. Di kode yang diperiksa, tag gambarnya ada di dalam komentar HTML sehingga tidak diambil peramban; pastikan versi yang tayang sama | A5 |
 
 Syarat lain dan catatan untuk pemeriksa dipegang pemilik di luar repo. Jangan pasang sebelum semuanya
 dinyatakan terpenuhi.
