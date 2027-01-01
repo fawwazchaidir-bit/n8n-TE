@@ -6,9 +6,10 @@
 
 ## Kesimpulan
 
-**Audit ulang commit `78154e8` (1 Jan 2027): m-1 selesai, tidak ada temuan baru.** 0 Blocker,
-0 Mayor, 0 Minor terbuka. Merge menunggu keputusan D-77 sampai D-79 masuk ke draf, lihat bagian
-"Audit ulang". Bagian lain laporan ini ditulis untuk commit `5b7bf82`.
+**Layak merge pada commit `d3fbb1c` (1 Jan 2027).** 0 Blocker, 0 Mayor, 0 Minor terbuka. Lihat
+"Audit ulang kedua". Merge berarti drafnya siap diperiksa, **bukan** boleh dipasang: pemasangan
+tetap menunggu isian `[ISI: …]`, pemeriksa UU PDP, dan syarat di C1. Bagian lain laporan ini
+ditulis untuk commit `5b7bf82` dan `78154e8`.
 
 **Koreksi:** versi awal laporan ini memuat temuan Mayor (M-1) soal `ui-avatars.com`. Temuan itu
 keliru dan sudah ditarik, lihat bagian Temuan.
@@ -79,7 +80,7 @@ Januari 2027.
 komentar Blade, jadi tidak tampil. Draf tidak perlu menyebutnya selama tombol itu tidak dibuka.
 Versi laporan sebelumnya (`m-2`) keliru menyebut tombol itu aktif.
 
-**Keputusan pemilik (1 Jan 2027) yang belum masuk draf:**
+**Keputusan pemilik (1 Jan 2027) yang belum masuk draf pada commit ini:**
 
 - D-77, D-78, dan D-79 disahkan, dengan butir 4 D-77 diganti seperti di bawah.
 - Pendaftaran daring tidak dibatasi 18 tahun ke atas. Peserta di bawah 18 tahun memakai
@@ -91,3 +92,26 @@ Versi laporan sebelumnya (`m-2`) keliru menyebut tombol itu aktif.
   berjalan, dan syarat itu perlu ditambahkan di C1.
 - Tenggat pemasangan teks menurut instruksi revisi v1.3 adalah 16 Januari 2027, menggantikan
   tenggat di bagian sebelumnya.
+
+## Audit ulang kedua, commit `d3fbb1c`
+
+| Hal | Hasil |
+| --- | --- |
+| D-77 sampai D-79 di `docs/KEPUTUSAN.md` | Dicocokkan dengan dokumen instruksi: isi keputusan dan semua angkanya sama |
+| Persetujuan wali (bagian 2, 3, 4, 12, B1, C1 no. 9) | Sesuai D-77 butir 4. Opsi 18 tahun ke atas sudah dihapus |
+| Masa simpan (bagian 7) | Sesuai D-78 dan D-79, bertanda `[BELUM TAYANG]` |
+| Syarat masa simpan dan transfer (C1 no. 6, 14, 15, 16) | Ada |
+| Pesan WhatsApp wali (B4) | Tambahan yang berguna dan sejalan dengan D-77 butir 1 dan 4 |
+| Daftar akun LMS dan LSP hanya meminta nama, email, kata sandi | Sesuai kode, jadi usia pendaftar di jalur itu belum diketahui |
+| CI, gitleaks, gabungan dengan PR 21 | 6 pemeriksaan hijau, tidak ada temuan, tidak bentrok |
+
+**Pendapat auditor atas empat pertanyaan baru:**
+
+1. Setuju promo, testimoni, dan foto peserta di bawah 18 tahun hanya dengan persetujuan wali.
+   Pelacak iklan Meta untuk mereka diserahkan ke pemeriksa.
+2. Verifikasi wali berlaku untuk semua jalur pendaftaran. Batas waktu menahan data perlu angka dari
+   perencana. Paket L8-8 dan S-1 harus mencakup cara mengetahui usia.
+3. Masa simpan yang masih kosong perlu angka dari perencana. Selama belum ada, `[ISI: …]` tepat.
+4. Untuk pemeriksa UU PDP.
+
+Keempatnya tidak menahan merge, karena drafnya sudah menandai bagian yang belum pasti.
