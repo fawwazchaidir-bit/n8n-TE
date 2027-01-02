@@ -1,0 +1,25 @@
+# D-83: paling banyak 200 sambungan TCP serentak per alamat IP ke port 80 dan 443.
+# Dipasang oleh deploy.sh ke /etc/nftables.d/ dan dimuat oleh integrasi-batas-sambungan.service.
+#
+# Hook prerouting dilalui port yang dibuka Docker (sebelum alamatnya diganti ke container),
+# sama seperti blokir fail2ban. Rantai input dan aturan ufw tidak dilalui port itu.
+#
+# Dua baris pertama membuat berkas ini bisa dimuat ulang tanpa menggandakan aturan.
+table ip integrasi_batas
+delete table ip integrasi_batas
+
+table ip integrasi_batas {
+  set sambungan {
+    type ipv4_addr
+    size 65535
+    flags dynamic
+  }
+
+  chain masuk {
+    type filter hook prerouting priority -150; policy accept;
+
+    # "fib daddr type local": hanya sambungan ke alamat server ini. Sambungan keluar dari
+    # container ke port 443 di luar tidak dihitung.
+    fib daddr type local tcp dport { 80, 443 } ct state new add @sambungan { ip saddr ct count over 200 } counter reject with tcp reset
+  }
+}

@@ -31,6 +31,14 @@ readonly BERKAS_FAIL2BAN=(
   jail.d/zz-integrasi-alert.local:/etc/fail2ban/jail.d/zz-integrasi-alert.local
 )
 
+# D-83: batas sambungan serentak per IP, di tabel nftables sendiri. Unit systemd memuatnya
+# lagi sesudah reboot.
+readonly UNIT_BATAS=integrasi-batas-sambungan
+readonly BERKAS_BATAS=(
+  nftables/batas-sambungan.nft:/etc/nftables.d/integrasi-batas-sambungan.nft
+  systemd/integrasi-batas-sambungan.service:/etc/systemd/system/integrasi-batas-sambungan.service
+)
+
 # Pemantauan (F0-7). Cron dan fail2ban memanggil tautan tetap, yang menunjuk ke repo ini.
 readonly CRON_MONITOR=/etc/cron.d/integrasi-monitor
 readonly STATE_MONITOR=/var/lib/integrasi/monitor
@@ -295,6 +303,39 @@ pasang_jail() {
   gagal "Jail $JAIL tidak jalan, berkas fail2ban dikembalikan. Lihat: sudo tail -n 50 /var/log/fail2ban.log"
 }
 
+# Benar kalau berkas yang terpasang sama dengan di repo, unit sudah dimuat sesudah berkas itu
+# dipasang (pemasangan bisa terputus sebelum restart), dan aturannya ada di kernel.
+batas_sambungan_terpasang() {
+  local butir aturan mulai
+  mulai=$(systemctl show --timestamp=unix -p ActiveEnterTimestamp --value "$UNIT_BATAS")
+  [[ -n $mulai ]] || return 1
+  for butir in "${BERKAS_BATAS[@]}"; do
+    cmp -s "$INFRA/${butir%%:*}" "${butir#*:}" || return 1
+    (($(stat -c %Y "${butir#*:}") <= ${mulai#@})) || return 1
+  done
+  aturan=$(nft list table ip integrasi_batas 2>/dev/null) || return 1
+  [[ $aturan == *"hook prerouting"* &&
+    $aturan == *"tcp dport { 80, 443 } ct state new"*"ct count over 200 }"*reject* ]]
+}
+
+pasang_batas_sambungan() {
+  local butir
+  if batas_sambungan_terpasang && systemctl is-enabled --quiet "$UNIT_BATAS"; then
+    return 0
+  fi
+  info "Memasang batas sambungan serentak per IP"
+  nft -c -f "$INFRA/nftables/batas-sambungan.nft" ||
+    gagal "infra/nftables/batas-sambungan.nft ditolak nft (pesan di atas)."
+  for butir in "${BERKAS_BATAS[@]}"; do
+    install -D -m 0644 "$INFRA/${butir%%:*}" "${butir#*:}"
+  done
+  systemctl daemon-reload
+  if ! { systemctl enable --quiet "$UNIT_BATAS" && systemctl restart "$UNIT_BATAS" &&
+    batas_sambungan_terpasang; }; then
+    gagal "Batas sambungan tidak terpasang. Lihat: sudo journalctl -u $UNIT_BATAS -n 20"
+  fi
+}
+
 pasang_monitor() {
   info "Memasang pemantauan server (cron tiap 5 menit)"
   install -d -m 700 "$(dirname "$STATE_MONITOR")" "$STATE_MONITOR"
@@ -335,6 +376,7 @@ buat_ulang_jaringan_edge() {
 naikkan_edge() {
   info "Menjalankan edge (Caddy)"
   siapkan_log_akses
+  pasang_batas_sambungan
   segarkan edge
   stack edge up -d --wait --wait-timeout "$BATAS_TUNGGU"
   stack edge exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
@@ -961,6 +1003,8 @@ perintah_periksa() {
   cek "jail $JAIL: 20 kali dalam 600 detik, blokir 3600 detik" jail_sesuai
   cek "jail $JAIL memantau kedua berkas log" jail_memantau
   cek "uji blokir: drop 80 dan 443 di prerouting terpasang, lalu dibuka lagi" uji_blokir
+  cek "batas 200 sambungan serentak per IP di port 80 dan 443 terpasang (D-83)" batas_sambungan_terpasang
+  cek "batas sambungan dimuat lagi sesudah reboot" systemctl is-enabled --quiet "$UNIT_BATAS"
   # Hanya jumlah. Daftar IP yang diblokir tidak dicetak.
   fail2ban-client status "$JAIL" 2>/dev/null |
     awk -F'\t' '/Total failed|Currently banned/ {sub(/^.*- /, "", $1); print "       " $1, $2}' || true

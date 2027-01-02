@@ -145,6 +145,14 @@ jobs:
             caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
           node tests/uji-caddy.mjs "$image"
 
+      # B0-3b: aturan nftables diuji di network namespace sementara, lewat jalur DNAT
+      # seperti port yang dibuka Docker.
+      - name: Uji batas sambungan serentak per IP
+        run: |
+          set -euo pipefail
+          command -v nft >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq nftables; }
+          sudo "$(command -v node)" tests/uji-batas-sambungan.mjs
+
   shellcheck:
     name: shellcheck
     runs-on: ubuntu-24.04

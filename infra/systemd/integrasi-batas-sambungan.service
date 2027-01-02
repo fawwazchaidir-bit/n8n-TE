@@ -1,0 +1,19 @@
+# D-83: memuat batas sambungan serentak per IP, juga sesudah reboot. Dipasang oleh deploy.sh.
+[Unit]
+Description=Batas sambungan serentak per IP di port 80 dan 443
+# Terpasang sebelum Docker membuka port. nftables.service tidak dinyalakan di server ini.
+# Kalau suatu saat dinyalakan, ia menghapus semua aturan: unit ini dimuat sesudahnya dan ikut
+# berhenti atau restart bersamanya, tetapi "start" atau "reload" nftables.service tidak memuat
+# ulang aturan ini. Sesudah itu jalankan: systemctl restart integrasi-batas-sambungan
+Before=docker.service
+After=nftables.service
+PartOf=nftables.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/nftables.d/integrasi-batas-sambungan.nft
+ExecStop=/usr/sbin/nft destroy table ip integrasi_batas
+
+[Install]
+WantedBy=multi-user.target
