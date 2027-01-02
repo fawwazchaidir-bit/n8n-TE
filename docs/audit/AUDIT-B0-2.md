@@ -6,10 +6,9 @@
 
 ## Kesimpulan
 
-**Audit ulang `cd1573b` (2 Jan 2027): kodenya lolos.** 0 Blocker, 0 Mayor, m-1 selesai. Langkah
-staging menunggu satu keputusan pemilik: cara membersihkan pesan galat lama (D-80), karena
-pilihannya mengubah migrasi 0007. Rincian di "Audit ulang" di akhir laporan. Bagian lain
-menjelaskan hasil audit pertama atas `d38b2d8`.
+**Audit ulang `cd1573b` (2 Jan 2027): layak dijalankan di staging.** 0 Blocker, 0 Mayor, m-1
+selesai. Pemilik memilih D-80 apa adanya. Merge menunggu bukti dari server staging asli dan
+pencatatan keputusan di bawah. Bagian lain menjelaskan hasil audit pertama atas `d38b2d8`.
 
 ## Fokus audit dari instruksi
 
@@ -106,5 +105,14 @@ Ketiga pertanyaan selesai sekaligus:
 3. **Galat berulang pada baris lama menulis pesan utuh lagi:** tidak terjadi. Dalam uji, galat yang
    sama membuat baris baru dengan umur baru, karena baris lama tidak cocok lagi.
 
-Bila pemilik memilih D-80 apa adanya, `cd1573b` boleh langsung ke staging. Syaratnya, pemberitahuan
-privasi menyebut bahwa pesan galat yang mungkin memuat nama disimpan tanpa batas waktu.
+### Keputusan pemilik, 2 Jan 2027
+
+Pemilik memilih **D-80 apa adanya**, setelah diberi tahu bahwa nama orang masih bisa terbaca di
+pesan galat setelah 90 hari. Usul kalimat tetap tidak dipakai, dan kodenya tidak berubah. Dengan
+pilihan itu:
+
+- pertanyaan 1 dan 3: auditor tidak keberatan atas tambahan penyaring maupun jeda sampai putaran
+  03.00 berikutnya;
+- pertanyaan 2: pemberitahuan privasi perlu menyebut apa adanya bahwa catatan galat yang sudah
+  disaring masih bisa memuat nama dan disimpan tanpa batas waktu. Draf privasi dan
+  `docs/KEPUTUSAN.md` disesuaikan sebelum merge.
