@@ -357,6 +357,14 @@ test('B0-2: kalimat galat milik node n8n ikut dikenali', () => {
   }
 });
 
+test('B0-2: alert yang gagal dikirim punya kode sendiri, bukan UNKNOWN', () => {
+  // Kalimatnya dibaca dari node "Gagal kirim"; kegagalannya ditangani 00-error-handler sendiri.
+  const node = JSON.parse(readFileSync(new URL('../workflows/00-error-handler.json', import.meta.url)))
+    .nodes.find((n) => n.name === 'Gagal kirim');
+  const pesan = `node Gagal kirim: ${node.parameters.errorMessage}`;
+  assert.match(alertDari({ ...dasar, workflow: '00-error-handler', pesan }).teks, /\nKode galat: ALERT_GAGAL_KIRIM$/);
+});
+
 test('B0-2: galat UNKNOWN yang berbeda dikabarkan sendiri, yang hanya beda isi dihitung', () => {
   const sidik = (pesan) => alertDari({ ...dasar, pesan }).fingerprint;
   assert.notEqual(sidik('kuota penyimpanan habis'), sidik('format berkas tidak didukung'));

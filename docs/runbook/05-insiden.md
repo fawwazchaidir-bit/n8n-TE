@@ -349,6 +349,7 @@ server `[DB]` memakai sebagian kode yang sama, ditambah `KONTAINER`.
 | `ISI_HILANG` | Badan event sudah tidak tersimpan |
 | `UJI_SIMULASI` | Kegagalan buatan dari skrip uji |
 | `KONFIG_SALAH` | Baris `config` yang dibutuhkan tidak ada atau salah |
+| `ALERT_GAGAL_KIRIM` | Telegram menolak atau tidak menjawab saat `00-error-handler` mengirim alert. Alert yang tidak sampai menyusul lewat `[ALERT-GAGAL]`: isinya paling banyak 5 yang tertua, sisanya hanya terhitung dan tercatat di `alert_log` |
 | `TIMEOUT`, `SAMBUNGAN` | Tujuan tidak menjawab tepat waktu, atau tidak bisa dihubungi |
 | `HTTP_nnn` | Tujuan menjawab dengan kode HTTP itu |
 | `AKSES_DITOLAK` | Password, token, atau hak ditolak |
@@ -377,8 +378,15 @@ read -rp 'Instance (staging/prod): ' INSTANCE && dc() { sudo docker compose --en
 dc exec -T postgres psql -U integ_app -d integration -X -x -c "select id, consumer, event_id, status, attempts, created_at, error as pesan from failed_events order by id desc limit 10"
 ```
 
-Baris `resolved` (pulih lewat retry) ikut tampil, karena alertnya sudah terkirim. Pesannya
-dikosongkan bersama isi event sesudah 90 hari.
+Baris `resolved` (pulih lewat retry) ikut tampil, karena alertnya sudah terkirim.
+
+Sesudah barisnya berumur 90 hari, `00-housekeeping` (03.00 WIB) mengganti pesan utuh dengan
+bentuk tersaring (D-80): email, deretan angka, isi `=(...)`, dan kutipan panjang berkutip ganda
+disamarkan, dipotong 300 karakter. Galat yang berulang pada baris lama menulis pesan utuh lagi,
+dan disaring pada putaran 03.00 berikutnya.
+
+Bentuk tersaring **bukan data anonim**: nama orang, kutipan pendek, dan teks berkutip tunggal
+atau kutip lengkung masih terbaca. Perlakukan tetap sebagai data pribadi.
 
 ### Memproses ulang event `dead`
 

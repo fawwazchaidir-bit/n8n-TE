@@ -1,5 +1,5 @@
 -- Paket B0-2: status dead untuk klaim basi (D-51b), jumlah kejadian per alert (D-51a), dan
--- pesan galat utuh di failed_events yang ikut kena retensi D-47.
+-- pesan galat utuh di failed_events yang disaring 90 hari sesudah dibuat (D-80).
 -- Aman diulang. Semua fungsi SECURITY INVOKER.
 
 alter table processed_events drop constraint if exists processed_events_status_check;
@@ -238,28 +238,62 @@ begin
 end
 $$;
 
--- Kunci pengelompokan galat workflow: langkah yang sama, berurutan, dengan penyaring lama di
--- 00-error-handler (email, deretan angka, nilai =(...), nama berkutip dikecualikan, kutipan
--- panjang, 300 karakter pertama). Hanya dipakai membandingkan; yang disimpan pesan utuh.
--- Masukan dipotong dulu supaya pesan sangat panjang tidak memperlambat regex.
+-- Bentuk tersaring sebuah pesan galat: penyaring lama di 00-error-handler (email, deretan
+-- angka, nilai =(...), nama berkutip dikecualikan, kutipan panjang, 300 karakter pertama).
+-- Dipakai mengelompokkan galat workflow dan oleh retensi D-80. Tambahan atas penyaring lama,
+-- karena D-80 melarang email, deretan angka, dan kutipan panjang tersisa:
+--   - satu saringan bisa membuka kecocokan baru, jadi diulang sampai tidak ada yang berubah;
+--   - email tidak menelan kutip ganda di sekitarnya, jadi pasangan kutip tidak bergeser;
+--   - =( tanpa penutup ikut disamarkan, begitu juga kutipan panjang tanpa penutup bila jumlah
+--     kutipnya ganjil atau kutip terakhirnya tampak sebagai pembuka;
+--   - spasi tak-putus dihitung spasi di dalam deretan angka;
+--   - pesan lebih dari 4.000 karakter dipotong dulu (supaya regex tidak lambat), dan kata
+--     yang terpotong di ujungnya dibuang.
+-- Yang disamarkan hanya kutip ganda. Nama orang dan nilai berkutip pendek tetap terbaca.
 create or replace function bentuk_galat(p_teks text) returns text
-language sql immutable
+language plpgsql immutable
 set search_path = public, pg_temp
 as $$
-  select left(
-    regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(
-      left(p_teks, 4000),
+declare
+  hasil text := p_teks;
+  baru text;
+begin
+  if length(p_teks) > 4000 then
+    -- Kalau tidak ada yang tersisa, kolomnya tetap diberi penanda (D-80: tidak dikosongkan).
+    hasil := coalesce(nullif(regexp_replace(left(p_teks, 4000), '[^[:space:]",;{}]+$', ''), ''),
+      '[pesan tidak bisa disaring]');
+  end if;
+  -- Dua atau tiga putaran cukup untuk pesan biasa.
+  for putaran in 1..10 loop
+    baru := regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(
+      hasil,
       '[\r\n]+', ' ', 'g'),
-      '[^[:space:]@]+@[^[:space:]@]+', '[email]', 'g'),
-      '\+?[0-9][0-9[:space:]().-]{7,}[0-9]', '[angka]', 'g'),
-      '=\([^)]*\)', '=(...)', 'g'),
-      '"([a-z_][a-z0-9_.]{0,62})"', '“\1”', 'g'),
-      '"[^"]{25,}(?=")', '"...', 'g'),
-    300)
+      -- Email berbagian lokal kutip: kutip pertamanya harus tampak sebagai pembuka.
+      '(^|[[:space:]<(:=,{[])"[^"]*"@[^[:space:]@"]+', '\1[email]', 'g'),
+      '[^[:space:]@"]+(@[^[:space:]@"]+)+', '[email]', 'g'),
+      '\+?[0-9][0-9[:space:]\u00a0\u2007\u202f().-]{7,}[0-9]', '[angka]', 'g'),
+      '=\([^)]*(\)|$)', '=(...)', 'g'),
+      '"([a-z_][a-z0-9_.]{0,62})"', '“\1”', 'g');
+    -- Kutip terakhir tanpa penutup: jumlah kutip ganjil, atau kutip itu didahului awal pesan,
+    -- spasi, atau salah satu dari : = ( , { [ @. Diperiksa sebelum kutipan berpasangan, yang
+    -- bisa mengganti teks di depan kutip itu.
+    if (length(baru) - length(replace(baru, '"', ''))) % 2 = 1 then
+      baru := regexp_replace(baru, '"[^"]{25,}$', '"...');
+    end if;
+    baru := regexp_replace(baru, '(^|[[:space:]:=(,{[@])"[^"]{25,}$', '\1"...');
+    baru := left(regexp_replace(baru, '"[^"]{25,}(?=")', '"...', 'g'), 300);
+    if baru is not distinct from hasil then
+      return hasil;
+    end if;
+    hasil := baru;
+  end loop;
+  -- Tidak pernah stabil (hanya mungkin pada masukan buatan): jangan simpan hasil setengah jadi.
+  return '[pesan tidak bisa disaring]';
+end
 $$;
 
--- Galat workflow kini disimpan utuh (tidak disaring dulu). Yang dihitung di satu baris sama
--- dengan sebelumnya (bentuk_galat); pesan yang disimpan adalah yang terbaru.
+-- Galat workflow kini disimpan utuh (tidak disaring dulu). Galat yang bentuk tersaringnya sama
+-- (bentuk_galat) dihitung di satu baris; pesan yang disimpan adalah yang terbaru.
 create or replace function catat_galat_workflow(p_workflow text, p_error text) returns bigint
 language plpgsql
 set search_path = public, pg_temp
@@ -322,8 +356,15 @@ begin
 end
 $$;
 
--- D-47 diperluas ke kolom error: karena pesan kini disimpan utuh, baris resolved yang
--- berumur lebih dari 90 hari dikosongkan isi DAN pesan galatnya.
+-- D-80: umur pesan galat mentah di failed_events.
+insert into config (key, env, value, updated_by)
+select 'retention.failed_events_error_days', lingkungan.env, '90'::jsonb, 'migrasi 0007'
+from (values ('staging'), ('production')) as lingkungan (env)
+on conflict (key, env) do nothing;
+
+-- Sama dengan migrasi 0004, ditambah D-80: kolom error di SEMUA baris failed_events diganti
+-- bentuk tersaringnya 90 hari sesudah dibuat, apa pun statusnya. Barisnya tetap ada dan
+-- aturan payload (D-47) tidak berubah.
 create or replace function bersihkan_data(p_env text)
 returns table (nonce bigint, shadow bigint, processed bigint, inbox_payload bigint,
   inbox_hapus bigint, gagal_payload bigint)
@@ -354,10 +395,15 @@ begin
     and e.received_at < now() - make_interval(days => angka_config('retention.event_inbox_payload_days', p_env));
   get diagnostics n_inbox = row_count;
 
-  update failed_events f set payload = null, error = null, payload_redacted_at = now()
-  where f.status = 'resolved' and (f.payload is not null or f.error is not null)
+  update failed_events f set payload = null, payload_redacted_at = now()
+  where f.status = 'resolved' and f.payload is not null
     and f.created_at < now() - make_interval(days => angka_config('retention.failed_events_resolved_payload_days', p_env));
   get diagnostics n_gagal = row_count;
+
+  -- Baris yang sudah tersaring tidak ditulis ulang.
+  update failed_events f set error = bentuk_galat(f.error)
+  where f.created_at <= now() - make_interval(days => angka_config('retention.failed_events_error_days', p_env))
+    and f.error is distinct from bentuk_galat(f.error);
 
   return query select n_nonce, n_shadow, n_processed, n_inbox, n_hapus, n_gagal;
 end

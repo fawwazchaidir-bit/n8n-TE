@@ -391,7 +391,7 @@ tetapi berkasnya tidak ada` untuk 0003 dan 0004; itu yang diharapkan.
 | Alert berkode `SIMPAN_GAGAL` | Integration DB menolak penyimpanan. Pesan lengkapnya ada di `failed_events` (runbook 05, "Melihat pesan lengkap"). Pengirim dijawab 500 dan mengirim ulang |
 | Alert tidak masuk | `alert.telegram_chat_id` terisi? Bot masih anggota grup? Lihat eksekusi `00-error-handler` |
 | Alert yang sama tidak terkirim lagi | Memang begitu: kejadian sama dalam 15 menit hanya dihitung |
-| Alert `alert gagal dikirim ke Telegram` | Telegram tidak bisa dihubungi atau token salah. Kejadian berikutnya tetap dikirim |
+| Alert berkode `ALERT_GAGAL_KIRIM` | Telegram tidak bisa dihubungi atau token salah saat alert sebelumnya dikirim. Alert itu menyusul sebagai `[ALERT-GAGAL]` (runbook 05, isinya paling banyak 5). Kejadian berikutnya tetap dikirim |
 | Ringkasan menghitung `sistem: dead` | Galat workflow yang belum ditandai selesai. Sesudah diperbaiki, jalankan perintah di bawah |
 | 403 di semua permintaan uji | Klien tanpa scope `events:write`, atau key ID tertukar |
 | 503 | `mode.00-router-test` staging bukan `live` |

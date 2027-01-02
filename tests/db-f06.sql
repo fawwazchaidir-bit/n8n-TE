@@ -344,15 +344,119 @@ begin
 end
 $$;
 
--- B0-2: pesan galat baris resolved ikut dikosongkan sesudah 90 hari (D-47).
+-- D-80: pesan galat semua baris failed_events disaring 90 hari sesudah dibuat. Barisnya tetap
+-- ada, dan aturan payload D-47 tidak berubah.
 do $$
+declare
+  mentah constant text := 'gagal untuk a@b@contoh.invalid, HP 0800-0000-0000, "nilai fiktif yang cukup panjang sekali"';
+  letak tid[];
 begin
   insert into failed_events (event_id, consumer, payload, error, status, created_at) values
-    ('UJI-PESAN-TUA', 'uji', null, 'galat lama', 'resolved', now() - interval '91 days'),
-    ('UJI-PESAN-DEAD', 'uji', null, 'galat lama', 'dead', now() - interval '91 days');
+    ('UJI-D80-89', 'uji-d80', '{}', mentah, 'dead', now() - interval '89 days'),
+    ('UJI-D80-90', 'uji-d80', '{}', mentah, 'dead', now() - interval '90 days'),
+    ('UJI-D80-TUNGGU', 'uji-d80', '{}', mentah, 'pending', now() - interval '91 days'),
+    ('UJI-D80-JALAN', 'uji-d80', '{}', mentah, 'retrying', now() - interval '91 days'),
+    ('UJI-D80-SELESAI', 'uji-d80', '{}', mentah, 'resolved', now() - interval '91 days'),
+    (null, 'uji-d80', null, mentah, 'dead', now() - interval '91 days'),
+    ('UJI-D80-KOSONG', 'uji-d80', '{}', null, 'dead', now() - interval '91 days');
   perform bersihkan_data('staging');
-  assert (select error is null and payload_redacted_at is not null from failed_events where event_id = 'UJI-PESAN-TUA');
-  assert (select error = 'galat lama' from failed_events where event_id = 'UJI-PESAN-DEAD');
+  assert (select error = mentah from failed_events where event_id = 'UJI-D80-89'), 'D-80: 89 hari tetap utuh';
+  assert (select count(*) = 5 from failed_events
+    where consumer = 'uji-d80' and error = 'gagal untuk [email] HP [angka], "..."'), 'D-80: 90 hari ke atas tersaring';
+  assert (select error is null from failed_events where event_id = 'UJI-D80-KOSONG'), 'D-80: kosong tetap kosong';
+  assert (select count(*) = 7 from failed_events where consumer = 'uji-d80'), 'D-80: baris tetap ada';
+  -- D-47: hanya payload baris resolved yang dikosongkan.
+  assert (select array_agg(event_id order by event_id) = array['UJI-D80-SELESAI'] from failed_events
+    where consumer = 'uji-d80' and event_id is not null and payload is null), 'D-80: payload D-47';
+
+  -- Penyaringan kedua tidak menulis ulang apa pun (ctid berubah kalau barisnya di-update).
+  select array_agg(ctid order by id) into letak from failed_events where consumer = 'uji-d80';
+  perform bersihkan_data('staging');
+  assert (select array_agg(ctid order by id) from failed_events where consumer = 'uji-d80') = letak,
+    'D-80: penyaringan kedua';
+end
+$$;
+
+-- D-80: kasus yang pernah meloloskan data. Kutip penutup hilang karena menempel di email atau
+-- terpotong di karakter ke-4.000, dan nomor berpemisah spasi tak-putus.
+do $$
+declare
+  nama constant text := 'Budi Contoh Fiktif, Jalan Mawar Fiktif';
+  kasus text[];
+begin
+  foreach kasus slice 1 in array array[
+    array['nilai: "' || nama || ', budi@contoh.invalid"', 'nilai: "..."'],
+    array['nilai: "budi@contoh.invalid, ' || nama || '"', 'nilai: "..."'],
+    array['nilai: "' || nama, 'nilai: "...'],
+    -- Kutip liar di depan membuat jumlah kutipnya genap.
+    array['ukuran 5" ditolak, penerima "' || nama, 'ukuran 5" ditolak, penerima "...'],
+    -- Kutip menempel di huruf, dikenali lewat jumlahnya yang ganjil.
+    array['penerima-"' || nama, 'penerima-"...'],
+    -- Pesan sangat panjang tanpa pemisah tidak menjadi kosong.
+    array[repeat('x', 5000), '[pesan tidak bisa disaring]'],
+    array['nilai: "' || repeat(nama || '; ', 300) || '" ditolak', 'nilai: "...'],
+    array['Key (nama)=(' || repeat(nama || '; ', 300) || ') ditolak', 'Key (nama)=(...)'],
+    array['hubungi 0800' || chr(160) || '0000' || chr(8239) || '0000', 'hubungi [angka]'],
+    array['"budi contoh"@contoh.invalid ditolak', '[email] ditolak'],
+    array[repeat('1', 3981) || ' budi.contoh.fiktif@contoh.invalid', '[angka] '],
+    -- Yang di luar kutip tetap terbaca, begitu juga nama constraint.
+    array['Cannot "POST" to url: the server returned an error page', 'Cannot "POST" to url: the server returned an error page'],
+    array['violates unique constraint "processed_events_pkey"', 'violates unique constraint “processed_events_pkey”'],
+    array['Node "AI Agent" uses "@n8n/agent" lalu gagal', 'Node "AI Agent" uses "@n8n/agent" lalu gagal']
+  ] loop
+    assert bentuk_galat(kasus[1]) = kasus[2],
+      format('D-80: %L menjadi %L', left(kasus[1], 120), bentuk_galat(kasus[1]));
+    assert bentuk_galat(kasus[2]) = kasus[2], format('D-80: hasil tidak tetap: %L', kasus[2]);
+  end loop;
+
+  -- Email di JSON rapat tepat di batas potong tidak menyisakan bagian lokalnya.
+  for geser in 0..600 loop
+    assert bentuk_galat('{"catatan":"' || repeat('isi panjang ', 300) || repeat('x', geser)
+        || '","email":"budi.contoh@contoh.invalid","sisa":"' || repeat('z', 600) || '"}') !~ 'budi',
+      format('D-80: potongan email di batas, geser %s', geser);
+  end loop;
+  -- Pesan sangat panjang berkutip berpasangan tetap menyimpan diagnosisnya.
+  assert bentuk_galat('node "HTTP Request" failed: kuota habis' || repeat(' isi', 1100))
+    like 'node "HTTP Request" failed: kuota habis isi%', 'D-80: diagnosis pesan panjang';
+end
+$$;
+
+-- D-80: masukan acak dengan benih tetap. Hasilnya tetap bila disaring lagi, tanpa email atau
+-- deretan angka, dan isi kutipan panjang tidak pernah tersisa, berpenutup maupun tidak.
+do $$
+declare
+  potongan constant text[] := array['a', 'nama', 'x', ' ', ' ', '"', '"', '@', '@', '0812', '345', '7', '.', '-',
+    '(', ')', '=', '+', '_', E'\n', '“', '”', ':', repeat('k', 26), chr(160), chr(8239), '=(', E'\t'];
+  -- Potongan dengan kutip berpasangan, dipakai di depan isi rahasia.
+  depan constant text[] := array['x ', ' ', 'a@b.invalid ', '"id" ', '"AB" ', '"a@b" ', '0812 ', '=(v) ', '@', ': ', '5" '];
+  sisip constant text[] := array['', '@u, ', 'a@b.invalid ', ' x@y', ', 0812-3456-7890', '=(v) ', chr(10)];
+  rahasia constant text := 'Rahasiafiktif Contoh Jalan Mawar';
+  masuk text;
+  sekali text;
+begin
+  perform setseed(0.5);
+  for i in 1..5000 loop
+    masuk := '';
+    for j in 1..(1 + floor(random() * 40))::int loop
+      masuk := masuk || potongan[1 + floor(random() * array_length(potongan, 1))::int];
+    end loop;
+    sekali := bentuk_galat(masuk);
+    assert bentuk_galat(sekali) = sekali, format('D-80: tidak tetap: %L', masuk);
+    assert sekali !~ '[^[:space:]@"]+@[^[:space:]@"]+', format('D-80: email: %L', masuk);
+    assert sekali !~ '[0-9][0-9[:space:]\u00a0\u2007\u202f().-]{7,}[0-9]', format('D-80: angka: %L', masuk);
+    assert sekali !~ '"[^"]{25,}"', format('D-80: kutipan: %L', masuk);
+
+    masuk := '';
+    for j in 1..floor(random() * 8)::int loop
+      masuk := masuk || depan[1 + floor(random() * array_length(depan, 1))::int];
+    end loop;
+    masuk := masuk || '"' || sisip[1 + floor(random() * array_length(sisip, 1))::int] || rahasia
+      || sisip[1 + floor(random() * array_length(sisip, 1))::int];
+    masuk := masuk || (array['"', '" ditolak', '', repeat(' isi', 1100) || '"'])[1 + floor(random() * 4)::int];
+    sekali := bentuk_galat(masuk);
+    assert sekali !~ 'Rahasiafiktif', format('D-80: isi kutipan tersisa: %L', left(masuk, 300));
+    assert bentuk_galat(sekali) = sekali, format('D-80: tidak tetap: %L', left(masuk, 300));
+  end loop;
 end
 $$;
 
