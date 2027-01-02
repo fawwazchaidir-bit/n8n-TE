@@ -134,8 +134,10 @@ atau 200 `duplicate`**, lengkap dengan badannya.
 n8n tidak mengurai badan sebelum tanda tangan diperiksa. Badan yang bukan JSON dan tanda
 tangannya salah dijawab 401; yang tanda tangannya benar dijawab 422.
 
-**Saat ramai** permintaan diantre di n8n, jadi jawaban bisa lambat. Pasang batas waktu di
-pengirim dan kirim ulang; `event_id` yang sama membuatnya aman.
+**Batas tunggu pengirim paling sedikit 15 detik** per permintaan (D-88). Saat ramai permintaan
+diantre di n8n, dan sesudah n8n dijalankan ulang task runner perlu beberapa detik untuk bangun,
+jadi jawaban bisa lambat. Kalau batas itu terlampaui, kirim ulang; `event_id` yang sama
+membuatnya aman.
 
 **Mengirim ulang:** pakai `event_id` dan badan yang sama, tetapi `timestamp`, `nonce`, dan
 tanda tangan **baru**. Jeda antarpercobaan dibuat bertambah. Kalau jawaban pertama hilang di
