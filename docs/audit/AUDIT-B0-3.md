@@ -6,9 +6,13 @@
 
 ## Kesimpulan
 
-**Layak dijalankan di server.** 0 Blocker, 0 Mayor, 0 Minor. Merge menunggu bukti uji banjir dari
-server asli dan jawaban perencana. Satu risiko tersisa, yaitu banjir sambungan (pertanyaan 1), tidak
-berasal dari PR ini, tetapi harus ditutup sebelum router pertama dinyalakan.
+**Belum layak di-merge.** 0 Blocker, 1 Mayor (M-1), 0 Minor. Pemasangan di server lolos semua
+pemeriksaan, tetapi uji banjir di staging belum memenuhi syarat 5 detik. Kesimpulan awal laporan ini,
+"layak dijalankan di server" dengan 0 Mayor, berasal dari server tiruan tanpa batas CPU dan
+digantikan oleh hasil di bawah.
+
+Satu temuan lain (T-1) dan risiko banjir sambungan (D-83) sudah ada sebelum PR ini. Keduanya perlu
+ditutup sebelum router pertama dinyalakan.
 
 Caddy dipakai bersama. Memasang B0-3 untuk uji staging berarti juga memasangnya di produksi. Ini
 dapat diterima selama semua router masih `off`.
@@ -38,7 +42,39 @@ tidak bisa ditegakkan di sana, jadi angkanya bukan perkiraan untuk server asli.
 | Jalur sesudah merge, `naik` untuk semua | Semua pemeriksaan lolos, tanpa drift, router tetap 503 |
 | CI, gitleaks | 6/6 hijau, bersih |
 
+## Uji di server asli (2 Jan 2027, staging, jam UTC)
+
+Pemasangan `33f96cc`: semua pemeriksaan lolos, sha256 biner sama dengan yang diaudit.
+
+| Uji | Jawaban ke penyerang | Event sah |
+| --- | --- | --- |
+| Banjir 1, runner belum menyala (09.33) | 20 × 401, 980 × 429 | 30 dari 30 diterima, 4 lewat 5 detik: 9,20 / 7,11 / 5,21 detik sebelum banjir dan 5,63 detik saat banjir |
+| Tanpa banjir, jeda sekitar 50 detik (09.36) | tidak ada | 3 dari 3 diterima, semuanya lewat 5 detik: 6,45 / 6,01 / 6,01 detik |
+| Banjir 2, runner sudah menyala (09.48) | 20 × 401, 980 × 429 | 30 dari 30 diterima, 1 lewat 5 detik: 6,28 detik |
+
+Memori Caddy tertinggi yang tercatat 35 dari 256 MB. Satu percobaan di antaranya tidak dihitung
+karena tidak ada permintaan penyerang yang dijawab.
+
+### M-1 (Mayor). Event sah masih bisa lewat 5 detik saat banjir
+
+Terjadi di kedua banjir, termasuk saat runner sudah menyala. Pembatas meloloskan 20 permintaan
+sekaligus, dan di banjir 1 jawaban 401 terlama 5,46 detik. Kesimpulan auditor: event sah antre di
+belakang 20 permintaan itu, dengan jatah CPU staging 0,5 (n8n) dan 0,25 (runner). Tidak ada event
+yang hilang. Produksi tidak diuji; jatah CPU n8n dan runner di sana 2 sampai 2,5 kali lebih besar.
+
+Usul: 10 permintaan per 10 detik. Rata-ratanya tetap 60 per menit, tetapi yang lolos sekaligus
+tinggal separuh. Perkiraannya sekitar 3 detik, dan harus dibuktikan dengan uji ulang di staging.
+
+### T-1 (sudah ada sebelum PR ini). Runner tidur sesudah 15 detik menganggur
+
+Bawaan launcher adalah `N8N_RUNNERS_AUTO_SHUTDOWN_TIMEOUT=15`, dan repo tidak mengubahnya. Event
+pertama sesudah masa sepi menunggu runner menyala. Usul: nilai `0` lewat PR terpisah, dengan memori
+runner diukur sebelum dan sesudahnya, serta batas tunggu pengirim paling sedikit 15 detik.
+
 ## Pendapat atas pertanyaan developer
+
+Ditulis sebelum uji server. Perencana menyetujui keempatnya di Instruksi v1.7 (D-83 sampai D-86).
+Nomor 3 (D-85) perlu ditinjau lagi karena M-1.
 
 1. **Batas sambungan serentak per IP: perlu.** Klaim developer terbukti. Dalam uji, 7.500 sambungan
    diam dari satu alamat terbuka dalam 6 detik dan membuat Caddy memakai 325 MB, di atas batas
