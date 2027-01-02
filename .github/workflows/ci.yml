@@ -208,6 +208,9 @@ jobs:
             exit 1
           fi
 
+          # B0-2: isi migrasi 0007 sendiri juga aman diulang.
+          psql -X -v ON_ERROR_STOP=1 -q --single-transaction -f db/migrations/0007_klaim_dead_dan_kode_galat.sql
+
       - name: Hak dan batas integ_app
         run: |
           set -euo pipefail
@@ -241,24 +244,45 @@ jobs:
           update event_inbox set received_at = now()|permission denied for table
           DAFTAR
 
-          # Klaim idempotensi (D-12): klaim kedua atas event yang sama tidak mendapat baris.
-          klaim="insert into processed_events (event_id, consumer, status, claimed_at, attempts)
-            values ('uji-ci', 'uji', 'processing', now(), 1)
-            on conflict (event_id, consumer) do update
-              set status = 'processing', claimed_at = now(), attempts = processed_events.attempts + 1
-              where processed_events.status = 'failed'
-                 or (processed_events.status = 'processing'
-                     and processed_events.claimed_at < now() - interval '10 minutes')
-            returning attempts"
+          # Klaim idempotensi (D-12): klaim kedua atas event yang sama tidak mengerjakannya.
+          klaim="select hasil from klaim_event('staging', 'uji-ci', 'uji')"
           pertama="$(psql -X -v ON_ERROR_STOP=1 -U integ_app -Atqc "$klaim")"
           kedua="$(psql -X -v ON_ERROR_STOP=1 -U integ_app -Atqc "$klaim")"
-          [ "$pertama" = 1 ] && [ -z "$kedua" ] || { echo "::error::Klaim D-12: '${pertama}' lalu '${kedua}'"; exit 1; }
+          [ "$pertama" = diklaim ] && [ "$kedua" = sedang ] ||
+            { echo "::error::Klaim D-12: '${pertama}' lalu '${kedua}'"; exit 1; }
 
-      - name: Fungsi database F0-6 (retry, dedup alert, retensi)
+          # B0-2: dua eksekusi bersamaan pada klaim basi yang jatahnya habis: hanya satu yang
+          # menandai dead (dan mengirim alert). Sesi penahan mengunci barisnya dulu, supaya
+          # keduanya benar-benar membaca klaim yang sama sebelum ada yang mengubahnya.
+          sql() { psql -X -v ON_ERROR_STOP=1 -U integ_app -Atqc "$1"; }
+          sql "update processed_events set attempts = 5, claimed_at = now() - interval '11 minutes'
+            where event_id = 'uji-ci'"
+          tahan="begin; select 1 from processed_events where event_id = 'uji-ci' for update; select pg_sleep(2); commit"
+          sql "$tahan" > /dev/null &
+          sleep 0.5
+          sql "$klaim" > satu.txt &
+          sql "$klaim" > dua.txt &
+          wait
+          hasil="$(sort satu.txt dua.txt | tr '\n' ' ')"
+          [ "$hasil" = "mati mati_baru " ] || { echo "::error::Klaim bersamaan: ${hasil}"; exit 1; }
+
+          # B0-2: laporan gagal yang datang selagi event ditandai dead tidak membuat baris
+          # gagal kedua yang menunggu retry.
+          sql "insert into processed_events (event_id, consumer, status, claimed_at, attempts)
+            values ('uji-ci-2', 'uji', 'processing', now() - interval '11 minutes', 5)"
+          sql "begin; select hasil from klaim_event('staging', 'uji-ci-2', 'uji'); select pg_sleep(2); commit" > /dev/null &
+          sleep 0.5
+          sql "select status_akhir from catat_gagal('staging', 'uji-ci-2', 'uji', '{}', 'terlambat')" > /dev/null
+          wait
+          baris="$(sql "select string_agg(status, ',') from failed_events where event_id = 'uji-ci-2'")"
+          [ "$baris" = dead ] || { echo "::error::catat_gagal saat dead: ${baris}"; exit 1; }
+
+      - name: Fungsi database F0-6 dan B0-2 (retry, klaim, dead, alert, retensi)
         run: |
           set -euo pipefail
           export PGHOST=localhost PGPORT=5432 PGDATABASE=integration
           psql -X -v ON_ERROR_STOP=1 -U integ_app -q -f tests/db-f06.sql
+          psql -X -v ON_ERROR_STOP=1 -U integ_owner -q -f tests/db-b02-pemilik.sql
 
       - name: Berkas migrasi jebakan ditolak (temuan m-1 audit F0-5)
         run: |

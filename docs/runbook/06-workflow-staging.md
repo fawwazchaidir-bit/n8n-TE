@@ -254,6 +254,89 @@ Lalu lihat hitungan penolakannya di server (harus `NUMBER_TOO_LARGE`, 3 per puta
 dc exec -T postgres psql -U integ_app -d integration -X -c "select code, source, sum(jumlah) from rejection_counts group by 1, 2 order by 1, 2"
 ```
 
+## Uji penyaring alert dan status `dead` (B0-2)
+
+Lamanya sekitar satu jam, hampir semuanya menunggu. Konsumen templat harus `live` di staging
+(bawaannya sudah).
+
+### Pasang di staging (di server)
+
+`<COMMIT>` adalah commit yang diaudit. Caddy, compose, workflow produksi, dan database produksi
+tidak berubah. Yang langsung ikut berubah di seluruh server adalah pemantau `monitor.sh`, karena
+cron menjalankannya dari folder repo: alert `[DB]` produksi juga jadi memakai kode. Sampai
+produksi dimigrasi, `deploy.sh periksa` tanpa nama instance akan `GAGAL` untuk prod (migrasi dan
+hak); itu wajar.
+
+```bash
+sudo git -C /opt/n8n-TE fetch origin && sudo git -C /opt/n8n-TE checkout --detach <COMMIT>
+```
+
+Migrasi staging (menjalankan `0007`). Harus `HASIL: semua pemeriksaan lolos`:
+
+```bash
+sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik staging
+```
+
+Lalu pasang workflow-nya. Baris terakhir harus `Selesai: staging sama dengan workflows/ ...`:
+
+```bash
+sudo bash /opt/n8n-TE/infra/scripts/import-workflows.sh staging
+```
+
+Produksi tetap memakai workflow lama sampai PR di-merge ([runbook 04](04-promosi-workflow.md)).
+
+### Picu event yang mematikan konsumennya (di server)
+
+Event uji ini membuat konsumen templat berhenti dengan galat setiap kali mengerjakannya.
+Pesan galatnya sengaja mengutip nama, email, dan nomor HP **fiktif** dari isi event.
+
+```bash
+cd /opt/n8n-TE
+```
+
+```bash
+dc() { sudo docker compose --env-file /opt/n8n-TE/infra/instance/staging.conf -f /opt/n8n-TE/infra/docker-compose.yml "$@"; }
+```
+
+```bash
+dc exec -T n8n mkdir -p /tmp/tests && tar -C /opt/n8n-TE/tests -cf - fms1.js uji-b0-2.mjs | dc exec -T n8n tar -xf - -C /tmp/tests
+```
+
+```bash
+dc exec -T -e INTEG_KEY_ID="$(dc exec -T postgres psql -U integ_app -d integration -Atc "select key_id from api_clients where source = 'test' and active order by key_id limit 1")" -e INTEG_SECRET_VERSION="$(dc exec -T postgres psql -U integ_app -d integration -Atc "select secret_version from api_clients where source = 'test' and active order by key_id limit 1")" n8n node /tmp/tests/uji-b0-2.mjs https://n8n-staging.trilogikaedutama.id
+```
+
+Baris terakhir harus `HASIL: diterima (202)`. Catat `event_id`-nya.
+
+### Yang harus terjadi
+
+Konsumen mengambil event itu pada menit ke-0, lalu lagi setiap klaimnya basi (lebih dari 10
+menit), lima kali. Sekitar menit ke-50 sampai 60:
+
+- grup "Integrasi Trilogika" menerima beberapa `[STAGING] GAGAL` berkode
+  `KONSUMEN_TIDAK_JALAN` (yang berdekatan diredam jadi satu), lalu **tepat satu**
+  `[STAGING] [DEAD]` berkode `KLAIM_BASI` yang memuat `event_id` tadi;
+- tidak satu pun pesan memuat "Budi Contoh", alamat email, atau nomor HP.
+
+Sesudah pesan `[DEAD]` masuk:
+
+```bash
+dc exec -T postgres psql -U integ_app -d integration -X -c "select status, count(*) from processed_events group by 1 order by 1"
+```
+
+```bash
+read -rp 'event_id: ' EV && echo "select p.status, p.attempts, f.status as gagal, e.status as inbox from processed_events p join failed_events f on f.event_id = p.event_id and f.consumer = p.consumer join event_inbox e on e.event_id = p.event_id where p.event_id = :'ev'" | dc exec -T postgres psql -U integ_app -d integration -X -v ON_ERROR_STOP=1 -v ev="$EV"
+```
+
+Yang diharapkan: `dead | 5 | dead | dispatched`.
+
+### Bukti
+
+- Tangkapan pesan alert di grup, dengan chat ID dan nama anggota disamarkan.
+- Keluaran kedua kueri di atas.
+
+Event uji itu dibiarkan `dead` (tidak dihapus). Ringkasan harian staging akan menghitungnya.
+
 ## Bukti untuk PR
 
 1. Keluaran `periksa` (bagian 1).
@@ -305,10 +388,10 @@ tetapi berkasnya tidak ada` untuk 0003 dan 0004; itu yang diharapkan.
 | --- | --- |
 | Impor menolak: `Buat dulu di editor ...` | Nama kredensial harus persis. Buat, lalu jalankan impor lagi |
 | Router menjawab 500 | Editor, tab **Executions** workflow router. Biasanya password `integ_app` salah. Galat router sebelum tanda tangan terbukti memang tidak memicu alert (D-14) |
-| Alert `event gagal disimpan` | Integration DB menolak penyimpanan; sebabnya ada di alert. Pengirim dijawab 500 dan mengirim ulang |
+| Alert berkode `SIMPAN_GAGAL` | Integration DB menolak penyimpanan. Pesan lengkapnya ada di `failed_events` (runbook 05, "Melihat pesan lengkap"). Pengirim dijawab 500 dan mengirim ulang |
 | Alert tidak masuk | `alert.telegram_chat_id` terisi? Bot masih anggota grup? Lihat eksekusi `00-error-handler` |
 | Alert yang sama tidak terkirim lagi | Memang begitu: kejadian sama dalam 15 menit hanya dihitung |
-| Alert `alert gagal dikirim ke Telegram` | Telegram tidak bisa dihubungi atau token salah. Kejadian berikutnya tetap dikirim |
+| Alert berkode `ALERT_GAGAL_KIRIM` | Telegram tidak bisa dihubungi atau token salah saat alert sebelumnya dikirim. Alert itu menyusul sebagai `[ALERT-GAGAL]` (runbook 05, isinya paling banyak 5). Kejadian berikutnya tetap dikirim |
 | Ringkasan menghitung `sistem: dead` | Galat workflow yang belum ditandai selesai. Sesudah diperbaiki, jalankan perintah di bawah |
 | 403 di semua permintaan uji | Klien tanpa scope `events:write`, atau key ID tertukar |
 | 503 | `mode.00-router-test` staging bukan `live` |
@@ -319,16 +402,6 @@ Menandai galat workflow sudah ditangani (tidak dihapus):
 dc exec -T postgres psql -U integ_app -d integration -X -c "update failed_events set status = 'resolved', resolved_at = now(), resolved_by = 'pemilik', note = 'galat workflow ditangani' where status = 'dead' and event_id is null"
 ```
 
-Memproses ulang event `dead` sesudah penyebabnya diperbaiki. Konsumennya harus `live`. Hitungan
-percobaan tidak mulai dari nol: satu kegagalan lagi langsung `dead`. Mengubah baris di
-`event_inbox` tidak berpengaruh; yang diubah baris `failed_events`. Lihat dulu nomor barisnya:
-
-```bash
-dc exec -T postgres psql -U integ_app -d integration -X -c "select id, event_id, consumer, attempts, error from failed_events where status = 'dead' and event_id is not null order by id"
-```
-
-Lalu kembalikan satu baris ke antrean. Retry mengambilnya paling lambat 15 menit kemudian:
-
-```bash
-read -rp 'ID baris failed_events: ' ID && echo "update failed_events set status = 'pending', next_attempt_at = now(), note = 'proses ulang' where id = :'id'::bigint and status = 'dead' returning id, event_id" | dc exec -T postgres psql -U integ_app -d integration -X -v ON_ERROR_STOP=1 -v id="$ID"
-```
+Memproses ulang event `dead` sesudah penyebabnya diperbaiki: runbook 05, "Memproses ulang
+event `dead`". Mengubah baris di `event_inbox` atau `failed_events` dengan tangan tidak dipakai
+lagi; event yang mati karena eksekusinya berhenti tidak akan diambil dengan cara itu.

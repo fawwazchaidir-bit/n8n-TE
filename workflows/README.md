@@ -90,6 +90,19 @@ tambahkan barisnya di peta `event_type` pada `00-dispatcher`, dan isi baris
 nilainya bukan `off`, `shadow`, `live`) konsumen berhenti dengan galat, supaya event tidak
 diam-diam dilewati. Node pekerjaan harus melempar galat dengan pesan tanpa data pribadi.
 
+Klaim dilakukan fungsi database `klaim_event` (D-12 dan D-51b): klaim yang basi lebih dari 10
+menit diambil lagi, dan bila jatah `retry.max_attempts` sudah habis event ditandai `dead` lalu
+dilaporkan `[DEAD]` sekali. Saat menyalin templat, hapus node "Simulasi mati (uji)?" dan "Mati
+(uji)" (hanya untuk event uji di staging), dan sambungkan keluaran kedua "Shadow?" langsung ke
+"Pekerjaan".
+
+### Isi alert (D-51a)
+
+Hanya `00-error-handler` yang mengirim ke Telegram. Pesannya memuat kode alert, nama workflow,
+`event_id`, `event_type`, kode galat, dan jumlah kejadian. Pesan galat mentah disimpan di
+`failed_events` saja. Daftar kode galat ada di node "Susun alert"; menambah kode dilakukan di
+sana, dan tabel di runbook 05 mengikutinya.
+
 ### Workflow sistem (selalu aktif, D-44)
 
 | Workflow | Pemicu | Sistem yang dipanggil | Cara mematikan (darurat) |

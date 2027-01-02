@@ -219,6 +219,13 @@ sudo bash /opt/n8n-TE/infra/scripts/deploy.sh periksa
 
 `periksa` menunjukkan hak atau tabel mana yang berubah. Cek juga bagian [DISK].
 
+Alert hanya memuat kode. Teks galat aslinya ada di journal server (bisa memuat data pribadi:
+**jangan** disalin ke grup atau PR):
+
+```bash
+sudo journalctl -t integrasi-monitor -n 100 --no-pager | grep 'galat database'
+```
+
 ### [ALERT-GAGAL] Alert dari n8n gagal terkirim
 
 Isi pesannya adalah alert yang tadinya tidak sampai. **Tangani menurut isinya** (bagian 4).
@@ -304,14 +311,106 @@ sudo bash /opt/n8n-TE/infra/scripts/deploy.sh periksa
 
 ## 4. Alert dari n8n
 
+Bentuk pesan (D-51a). Alert tidak memuat pesan galat mentah, potongan isi event, atau data
+pribadi:
+
+```
+[STAGING] GAGAL
+Workflow: 99-template-consumer
+Jenis event: test.ping
+Event: 01J8Z3K5M2N4P6Q8R0S2T4V6W8
+Kode galat: UJI_SIMULASI
+Kejadian: 3
+```
+
+`Event` hanya muncul bila galatnya terikat pada satu event. `Kejadian` adalah alert sejenis
+sejak pesan sebelumnya, termasuk yang diredam (paling banyak satu pesan per 15 menit). Alert
+dari staging diawali `[STAGING]`.
+
 | Kepala pesan | Arti | Langkah pertama |
 | --- | --- | --- |
-| `GAGAL` | Satu workflow atau konsumen gagal. Event masih akan dicoba ulang | Editor, **Executions**; `Ref` adalah ID eksekusi atau ID event |
-| `PERLU TINDAKAN` | Event sudah habis jatah percobaan (`dead`) | Perbaiki sebabnya, lalu proses ulang (runbook 06, "Memproses ulang event `dead`") |
+| `GAGAL` | Satu workflow atau konsumen gagal. Event masih akan dicoba ulang | Lihat kode galatnya di bawah, lalu pesan lengkapnya ("Melihat pesan lengkap") |
+| `PERLU TINDAKAN` | Konsumen gagal sampai jatah percobaan habis (`dead`) | Perbaiki sebabnya, lalu proses ulang |
+| `[DEAD]` | Eksekusi konsumen berhenti tanpa hasil (n8n mati, kehabisan memori, atau dihentikan) sampai jatah percobaan habis. Event tidak diambil lagi dengan sendirinya. Satu pesan per event | Cari sebabnya dulu (memori, isi event yang tidak biasa), baru proses ulang |
 | `INFO` | Jenis event tidak dikenal, ditandai `skipped` | Pastikan pengirim memang boleh mengirim jenis itu |
 | `RINGKASAN` | Ringkasan harian 07.00 WIB | Tindak lanjuti kalau ada `dead` |
 
-Alert dari staging diawali `[STAGING]`.
+### Kode galat
+
+Daftarnya ada di satu tempat: node "Susun alert" di `workflows/00-error-handler.json`. Alert
+server `[DB]` memakai sebagian kode yang sama, ditambah `KONTAINER`.
+
+| Kode | Arti |
+| --- | --- |
+| `KLAIM_BASI` | Eksekusi konsumen berhenti tanpa hasil sampai jatah habis |
+| `KONSUMEN_TIDAK_JALAN` | Dispatcher atau retry tidak bisa menjalankan konsumen, atau konsumennya galat di luar node pekerjaan |
+| `SIMPAN_GAGAL` | Router gagal menyimpan event (pengirim dijawab 500 dan akan mengulang) |
+| `JENIS_TIDAK_DIKENAL` | Tidak ada konsumen untuk jenis event itu |
+| `ISI_HILANG` | Badan event sudah tidak tersimpan |
+| `UJI_SIMULASI` | Kegagalan buatan dari skrip uji |
+| `KONFIG_SALAH` | Baris `config` yang dibutuhkan tidak ada atau salah |
+| `ALERT_GAGAL_KIRIM` | Telegram menolak atau tidak menjawab saat `00-error-handler` mengirim alert. Alert yang tidak sampai menyusul lewat `[ALERT-GAGAL]`: isinya paling banyak 5 yang tertua, sisanya hanya terhitung dan tercatat di `alert_log` |
+| `TIMEOUT`, `SAMBUNGAN` | Tujuan tidak menjawab tepat waktu, atau tidak bisa dihubungi |
+| `HTTP_nnn` | Tujuan menjawab dengan kode HTTP itu |
+| `AKSES_DITOLAK` | Password, token, atau hak ditolak |
+| `DB_GANDA`, `DB_BATASAN`, `DB_FORMAT` | Database menolak data: ganda, melanggar batasan, atau format salah |
+| `TIDAK_DITEMUKAN` | Tabel, workflow, atau data yang dicari tidak ada |
+| `MEMORI` | Kehabisan memori, atau n8n mati di tengah eksekusi (n8n menyebut semua crash "possible out-of-memory") |
+| `KONTAINER` | Container database tidak jalan (hanya `[DB]`) |
+| `UNKNOWN` | Belum ada di daftar. Baca pesan lengkapnya (untuk alert `[DB]`: journal server, bagian [DB]) |
+
+### Melihat pesan lengkap
+
+Di server (lewat SSH). Pesan mentah bisa memuat data pribadi: **jangan** disalin ke grup,
+chat, atau PR.
+
+```bash
+cd /opt/n8n-TE
+```
+
+Pilih instance: `staging` atau `prod`.
+
+```bash
+read -rp 'Instance (staging/prod): ' INSTANCE && dc() { sudo docker compose --env-file "/opt/n8n-TE/infra/instance/$INSTANCE.conf" -f /opt/n8n-TE/infra/docker-compose.yml "$@"; }
+```
+
+```bash
+dc exec -T postgres psql -U integ_app -d integration -X -x -c "select id, consumer, event_id, status, attempts, created_at, error as pesan from failed_events order by id desc limit 10"
+```
+
+Baris `resolved` (pulih lewat retry) ikut tampil, karena alertnya sudah terkirim.
+
+Sesudah barisnya berumur 90 hari, `00-housekeeping` (03.00 WIB) mengganti pesan utuh dengan
+bentuk tersaring (D-80): email, deretan angka, isi `=(...)`, dan kutipan panjang berkutip ganda
+disamarkan, dipotong 300 karakter. Galat yang berulang pada baris lama menulis pesan utuh lagi,
+dan disaring pada putaran 03.00 berikutnya.
+
+Bentuk tersaring **bukan data anonim**: nama orang, kutipan pendek, dan teks berkutip tunggal
+atau kutip lengkung masih terbaca. Perlakukan tetap sebagai data pribadi.
+
+### Memproses ulang event `dead`
+
+Satu-satunya cara event `dead` diproses lagi. Dijalankan pemilik atau admin, dan tercatat di
+kolom `note`. Perbaiki sebabnya lebih dulu; konsumennya harus `live`. Hitungan percobaan tidak
+mulai dari nol: satu kegagalan atau satu eksekusi mati lagi langsung `dead` lagi.
+
+Siapkan `dc` seperti di atas, lalu lihat barisnya. Kalau event dari alert `[DEAD]` tidak ada di
+daftar ini, eksekusinya yang lambat ternyata selesai dan menutupnya sendiri: jangan diproses
+ulang.
+
+```bash
+dc exec -T postgres psql -U integ_app -d integration -X -c "select id, event_id, consumer, attempts, left(error, 300) as pesan, note from failed_events where status = 'dead' and event_id is not null order by id"
+```
+
+Kembalikan satu baris ke antrean. Catatannya wajib: siapa, dan apa yang diperbaiki, tanpa data
+pribadi.
+
+```bash
+read -rp 'ID baris failed_events: ' ID && read -rp 'Catatan: ' CATATAN && echo "select * from proses_ulang_dead(:'id'::bigint, :'catatan')" | dc exec -T postgres psql -U integ_owner -d integration -X -v ON_ERROR_STOP=1 -v id="$ID" -v catatan="$CATATAN"
+```
+
+Retry mengambilnya paling lambat 15 menit kemudian. Baris galat workflow (tanpa `event_id`)
+tidak bisa diproses ulang; tidak ada event yang menunggu.
 
 ## 5. Kalau tidak ada alert sama sekali
 

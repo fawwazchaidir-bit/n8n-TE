@@ -142,7 +142,7 @@ persetujuan berhenti saat persetujuan Anda tarik. Sesudah itu data hanya disimpa
 | Catatan aktivitas dan perubahan data di website dan LMS (termasuk tindakan admin) | [BELUM TAYANG: 365 hari] |
 | Log teknis dan catatan masuk LSP | [ISI: masa simpan] |
 | Log teknis layanan chat | [ISI: masa simpan] |
-| Catatan peristiwa antarsistem (server integrasi) | Paling lama 12 bulan; isi rinciannya dikosongkan setelah 90 hari. Pengecualian: catatan kegagalan disimpan terpisah; isinya dikosongkan setelah masalahnya selesai dan umur catatan lewat 90 hari, dan catatannya belum dihapus otomatis |
+| Catatan peristiwa antarsistem (server integrasi) | Paling lama 12 bulan; isi rinciannya dikosongkan setelah 90 hari. Pengecualian: catatan kegagalan disimpan terpisah tanpa batas waktu. Isi peristiwanya dikosongkan setelah masalahnya selesai dan umur catatan lewat 90 hari. Pesan galatnya disaring setelah 90 hari, tetapi masih bisa memuat nama atau data pribadi lain |
 | Data inti peserta, riwayat pelatihan, dan nomor sertifikat | [BELUM TAYANG: 10 tahun sejak kelas atau sertifikasi terakhir] |
 | Berkas persyaratan sertifikasi (KTP, ijazah, surat pengalaman kerja, foto, CV, portofolio, APL-01/02) | [BELUM TAYANG: 5 tahun sejak asesmen, atau lebih lama bila ketentuan LSP atau BNSP mewajibkan] |
 | Berkas persyaratan pelatihan non-sertifikasi | [BELUM TAYANG: 1 tahun sejak kelas selesai] |
@@ -350,7 +350,7 @@ Tenggat pemasangan di website utama, LSP, LMS, dan layanan chat: **16 Januari 20
 | 2 | Penyaring alert D-51(a) sudah diterapkan sebelum data asli mengalir | A5 |
 | 3 | Cadangan server integrasi ke Google Drive sudah berjalan di produksi dan terenkripsi | A5, A6 |
 | 4 | Penghapusan cadangan lama di Google Drive sudah aktif (Apps Script, `UJI_COBA = false`; di repo masih `true`) | A7 |
-| 5 | Pembersihan berkala berjalan: `00-housekeeping` dan cron pemangkas log website | A7 |
+| 5 | Pembersihan berkala berjalan: `00-housekeeping` dan cron pemangkas log website. Termasuk penyaringan pesan galat 90 hari (D-80), yang baru berjalan setelah migrasi 0007 ada di produksi | A7 |
 | 6 | Tiap penyedia di luar negeri di bagian 5 (Hostinger, Google, Meta, Halo AI, penyedia hosting dan email, Telegram, penyedia AI bila aktif) punya perjanjian pemrosesan data dan satu catatan penilaian transfer, disimpan pemilik di luar repo, dan sudah dinilai pemeriksa (D-77 butir 3) | A6 |
 | 7 | Form website utama, LSP, dan LMS memasang B1 (menggantikan kotak persetujuan lama) dan merekam pilihan; testimoni yang tayang punya bukti B3 | B1, B3 |
 | 8 | B2 terpasang di layanan chat yang aktif | B2 |

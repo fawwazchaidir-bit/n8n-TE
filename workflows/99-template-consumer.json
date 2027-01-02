@@ -19,9 +19,9 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "insert into processed_events (event_id, consumer, status, claimed_at, attempts)\nvalues ($1, $2, 'processing', now(), 1)\non conflict (event_id, consumer) do update\n  set status = 'processing', claimed_at = now(), attempts = processed_events.attempts + 1\n  where (processed_events.status = 'failed' and not exists (select 1 from failed_events f\n           where f.event_id = processed_events.event_id and f.consumer = processed_events.consumer\n             and f.status in ('pending', 'dead')))\n     or (processed_events.status = 'processing' and processed_events.claimed_at < now() - interval '10 minutes')\nreturning attempts",
+        "query": "select hasil, percobaan from klaim_event($1, $2, $3)",
         "options": {
-          "queryReplacement": "={{ [$json.event_id, $workflow.name] }}"
+          "queryReplacement": "={{ [$env.INTEG_ENV, $json.event_id, $workflow.name] }}"
         }
       },
       "name": "Klaim",
@@ -52,7 +52,7 @@
           "conditions": [
             {
               "id": "178ff6b3-e261-5b9a-9b79-5db7358edc88",
-              "leftValue": "={{ ($json.attempts || 0) > 0 }}",
+              "leftValue": "={{ $json.hasil === 'diklaim' }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -76,31 +76,7 @@
     },
     {
       "parameters": {
-        "operation": "executeQuery",
-        "query": "select status from processed_events where event_id = $1 and consumer = $2",
-        "options": {
-          "queryReplacement": "={{ [$('Mulai').first().json.event_id, $workflow.name] }}"
-        }
-      },
-      "name": "Status klaim",
-      "type": "n8n-nodes-base.postgres",
-      "typeVersion": 2.6,
-      "position": [
-        660,
-        240
-      ],
-      "credentials": {
-        "postgres": {
-          "id": null,
-          "name": "integ_app (Integration DB)"
-        }
-      },
-      "alwaysOutputData": true,
-      "id": "b6f9f7c2-bee8-5568-b4e5-e098fbd904cf"
-    },
-    {
-      "parameters": {
-        "jsCode": "return [{ json: { event_id: $('Mulai').first().json.event_id, hasil: ['done', 'skipped'].includes($input.first().json.status) ? 'sudah' : 'sedang' } }];\n"
+        "jsCode": "// sudah = done/skipped, mati = dead, sedang = dipegang eksekusi lain atau menunggu retry.\nreturn [{ json: { event_id: $('Mulai').first().json.event_id, hasil: $input.first().json.hasil } }];\n"
       },
       "name": "Lewati",
       "type": "n8n-nodes-base.code",
@@ -357,7 +333,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// GANTI ISI NODE INI di konsumen asli. Aturannya: kerjakan satu event, dan bila gagal\n// lempar galat dengan pesan TANPA data pribadi (pesan itu disimpan dan dikirim ke alert).\nconst m = $('Mulai').first().json;\n// Badan event dimuat node \"Muat\", hanya untuk satu event ini.\nconst badan = $('Muat').first().json.payload;\nif (!badan) throw new Error('isi event sudah tidak tersimpan');\nconst data = badan.data || {};\n// Hanya untuk uji F0-6: event dari sumber \"test\" bisa minta digagalkan.\nif (data.simulasi_gagal === true && m.source === 'test') {\n  throw new Error('simulasi kegagalan konsumen uji');\n}\nreturn [{ json: { selesai: true } }];\n"
+        "jsCode": "// GANTI ISI NODE INI di konsumen asli. Aturannya: kerjakan satu event, dan bila gagal\n// lempar galat. Pesannya disimpan utuh di failed_events; alert hanya memuat kode galat dari\n// daftar di 00-error-handler. Tetap hindari data pribadi di pesan galat.\nconst m = $('Mulai').first().json;\n// Badan event dimuat node \"Muat\", hanya untuk satu event ini.\nconst badan = $('Muat').first().json.payload;\nif (!badan) throw new Error('isi event sudah tidak tersimpan');\nconst data = badan.data || {};\n// Hanya untuk uji F0-6: event dari sumber \"test\" bisa minta digagalkan.\nif (data.simulasi_gagal === true && m.source === 'test') {\n  throw new Error('simulasi kegagalan konsumen uji');\n}\nreturn [{ json: { selesai: true } }];\n"
       },
       "name": "Pekerjaan",
       "type": "n8n-nodes-base.code",
@@ -461,12 +437,6 @@
               "name": "pesan",
               "value": "={{ $('Pekerjaan').first().json.error }}",
               "type": "string"
-            },
-            {
-              "id": "f804d289-9585-5243-9920-25cf23f27653",
-              "name": "rincian",
-              "value": "={{ 'percobaan ' + $json.percobaan }}",
-              "type": "string"
             }
           ]
         },
@@ -519,6 +489,174 @@
         100
       ],
       "id": "99f79889-9890-5e38-825f-412c296981f5"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d6ea00ec-d6c3-5eba-8ce2-ad563a726a8f",
+              "leftValue": "={{ $json.hasil === 'mati_baru' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Baru mati?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        240
+      ],
+      "id": "a84a36f4-e2e4-55d9-8962-a0dea7be8ec7"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "fac622b4-cd24-5345-aa08-962d925df1f2",
+              "name": "level",
+              "value": "DEAD",
+              "type": "string"
+            },
+            {
+              "id": "7efc4a25-ebf4-572f-be87-31fa8c85e214",
+              "name": "workflow",
+              "value": "={{ $workflow.name }}",
+              "type": "string"
+            },
+            {
+              "id": "e5d7b2e0-6ec9-55d3-8426-fd3631ef1eda",
+              "name": "event_type",
+              "value": "={{ $('Mulai').first().json.event_type || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "0fcf2e3c-e0b2-566f-b6c3-09eb01ca929e",
+              "name": "ref",
+              "value": "={{ $('Mulai').first().json.event_id }}",
+              "type": "string"
+            },
+            {
+              "id": "a1cd5793-91f3-530c-a4d2-af3f6ccebd40",
+              "name": "pesan",
+              "value": "={{ 'klaim basi sesudah ' + $json.percobaan + ' percobaan' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Susun lapor mati",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        880,
+        360
+      ],
+      "id": "ee19df1d-3f36-5635-93f1-6b835f890b54"
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "00-error-handler",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {}
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "name": "Lapor mati",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1100,
+        480
+      ],
+      "id": "19d724c1-06f6-5cea-ba14-9100cce7c8f0"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { event_id: $('Mulai').first().json.event_id, hasil: 'mati' } }];\n"
+      },
+      "name": "Hasil mati",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        480
+      ],
+      "id": "adb34391-fc06-5061-91f8-57eadf6298ef"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "4948f229-0602-5fbc-82b4-128b62f0bbe3",
+              "leftValue": "={{ $env.INTEG_ENV === 'staging' && $('Mulai').first().json.source === 'test' && $('Muat').first().json.payload?.data?.simulasi_mati === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Simulasi mati (uji)?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1210,
+        40
+      ],
+      "id": "41e60dcc-a8fd-541d-9593-e99bf0bbed44",
+      "notes": "Hanya untuk uji B0-2 di staging: meniru eksekusi yang mati di tengah kerja, sehingga klaimnya basi. Hapus kedua node ini di konsumen asli."
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ 'simulasi eksekusi konsumen mati untuk \"' + $('Muat').first().json.payload.data.nama + '\" (' + $('Muat').first().json.payload.data.email + ', ' + $('Muat').first().json.payload.data.hp + ')' }}"
+      },
+      "name": "Mati (uji)",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        240
+      ],
+      "id": "215ea448-43a5-59f6-99ce-6deb50b92ffc"
     }
   ],
   "connections": {
@@ -555,18 +693,7 @@
         ],
         [
           {
-            "node": "Status klaim",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Status klaim": {
-      "main": [
-        [
-          {
-            "node": "Lewati",
+            "node": "Baru mati?",
             "type": "main",
             "index": 0
           }
@@ -653,7 +780,7 @@
         ],
         [
           {
-            "node": "Pekerjaan",
+            "node": "Simulasi mati (uji)?",
             "type": "main",
             "index": 0
           }
@@ -738,6 +865,64 @@
         [
           {
             "node": "Hasil gagal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Baru mati?": {
+      "main": [
+        [
+          {
+            "node": "Susun lapor mati",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lewati",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Susun lapor mati": {
+      "main": [
+        [
+          {
+            "node": "Lapor mati",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lapor mati": {
+      "main": [
+        [
+          {
+            "node": "Hasil mati",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simulasi mati (uji)?": {
+      "main": [
+        [
+          {
+            "node": "Mati (uji)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Pekerjaan",
             "type": "main",
             "index": 0
           }

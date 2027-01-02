@@ -30,6 +30,10 @@ with harapan (objek, hak) as (values
   ('fungsi catat_selesai(text, text, text)', 'X'),
   ('fungsi catat_tolak(text, text)', 'X'),
   ('fungsi hapus_event_inbox_lama()', 'XD'),
+  ('fungsi bentuk_galat(text)', 'X'),
+  ('fungsi klaim_event(text, text, text)', 'X'),
+  -- B0-2: pemulihan dead hanya oleh integ_owner; tanpa hak apa pun untuk integ_app.
+  ('fungsi proses_ulang_dead(bigint, text)', ''),
   ('fungsi ringkasan_harian(text)', 'X'),
   ('fungsi ringkasan_tolak()', 'X')
 ), nyata as (
