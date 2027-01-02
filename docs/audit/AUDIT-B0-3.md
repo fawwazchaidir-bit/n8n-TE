@@ -3,16 +3,16 @@
 | PR | Commit | Acuan | Tanggal |
 | --- | --- | --- | --- |
 | [PR 26](https://github.com/fawwazchaidir-bit/n8n-TE/pull/26) | `33f96cc5321892104fcff4b27bd33cf847fdcb8f` | Instruksi Fase B-0 v1.5, paket B0-3 | 2 Jan 2027 |
+| [PR 26](https://github.com/fawwazchaidir-bit/n8n-TE/pull/26), audit ulang | `5d5261147b6fb37b5a1a7db073ac09e314f82f6a` | Instruksi Fase B-0 v1.8, D-87 | 2 Jan 2027 |
 
 ## Kesimpulan
 
-**Belum layak di-merge.** 0 Blocker, 1 Mayor (M-1), 0 Minor. Pemasangan di server lolos semua
-pemeriksaan, tetapi uji banjir di staging belum memenuhi syarat 5 detik. Kesimpulan awal laporan ini,
-"layak dijalankan di server" dengan 0 Mayor, berasal dari server tiruan tanpa batas CPU dan
-digantikan oleh hasil di bawah.
+**`5d52611` layak dipasang dan diuji ulang di server. Belum layak di-merge.** Perbaikan M-1 (D-87)
+benar di kode dan tidak ada temuan baru, tetapi M-1 baru ditutup bila uji banjir di staging lolos.
+Server tiruan auditor tidak membatasi CPU, jadi hasilnya tidak bisa menutup M-1.
 
-Satu temuan lain (T-1) dan risiko banjir sambungan (D-83) sudah ada sebelum PR ini. Keduanya perlu
-ditutup sebelum router pertama dinyalakan.
+Commit sebelumnya, `33f96cc`, belum lolos uji banjir di staging (M-1). T-1 (D-88) dan risiko banjir
+sambungan (D-83) sudah ada sebelum PR ini. Keduanya perlu ditutup sebelum router pertama dinyalakan.
 
 Caddy dipakai bersama. Memasang B0-3 untuk uji staging berarti juga memasangnya di produksi. Ini
 dapat diterima selama semua router masih `off`.
@@ -71,10 +71,23 @@ Bawaan launcher adalah `N8N_RUNNERS_AUTO_SHUTDOWN_TIMEOUT=15`, dan repo tidak me
 pertama sesudah masa sepi menunggu runner menyala. Usul: nilai `0` lewat PR terpisah, dengan memori
 runner diukur sebelum dan sesudahnya, serta batas tunggu pengirim paling sedikit 15 detik.
 
+## Audit ulang `5d52611` (D-87)
+
+| Yang diperiksa | Hasil |
+| --- | --- |
+| Cakupan perubahan terhadap `33f96cc` | Hanya angka batas laju, jeda ulang, uji, dan dokumen. `infra/caddy-build` dan compose tidak berubah |
+| D-83 sampai D-88 di `docs/KEPUTUSAN.md` | Isinya sama dengan Instruksi v1.8 |
+| Sisa angka lama (20 per 20 detik) | Tidak ada, selain catatan riwayat |
+| CI, termasuk `tests/uji-caddy.mjs` | 6/6 hijau |
+| Naik dari `33f96cc` lewat `naik edge` di server tiruan | Semua pemeriksaan lolos, sha256 biner sama |
+| `periksa` dua kali berturut-turut sesudahnya | Keduanya lolos, 19 dan 18 detik |
+| Banjir 1.000 permintaan, 300 serentak, sesudah 10 event pemanasan | 10 × 401, 990 × 429. 30 dari 30 event sah diterima, paling lama 0,36 detik |
+| Regresi `uji-b0-1.mjs` dan `send-event.mjs` | Semua sesuai. Yang kena 429 menunggu sesuai `Retry-After` lalu berhasil |
+
 ## Pendapat atas pertanyaan developer
 
 Ditulis sebelum uji server. Perencana menyetujui keempatnya di Instruksi v1.7 (D-83 sampai D-86).
-Nomor 3 (D-85) perlu ditinjau lagi karena M-1.
+Nomor 3 (D-85) diubah menjadi 10 per 10 detik oleh D-87 karena M-1.
 
 1. **Batas sambungan serentak per IP: perlu.** Klaim developer terbukti. Dalam uji, 7.500 sambungan
    diam dari satu alamat terbuka dalam 6 detik dan membuat Caddy memakai 325 MB, di atas batas
