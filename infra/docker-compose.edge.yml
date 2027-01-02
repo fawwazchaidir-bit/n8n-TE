@@ -4,7 +4,14 @@ name: edge
 
 services:
   caddy:
-    image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+    # Dibuat di server dari infra/caddy-build/ (paket B0-3): Caddy resmi ditambah pembatas
+    # permintaan. Nama "localhost/..." supaya Docker tidak pernah mencarinya di registry umum.
+    # "never": tidak pernah ditarik. deploy.sh yang membangunnya sebelum menjalankan, jadi
+    # restart atau boot tidak bergantung pada registry mana pun.
+    image: localhost/integrasi-caddy:2.11.9-ratelimit0.1.0
+    build:
+      context: ./caddy-build
+    pull_policy: never
     restart: unless-stopped
     ports:
       # Hanya IPv4: lewat IPv6 alamat asli pengirim tidak terbaca.
@@ -23,7 +30,8 @@ services:
       - /var/log/integrasi/caddy:/var/log/integrasi/caddy
     networks: [edge_prod, edge_staging]
     cpus: 0.25
-    mem_limit: 128m
+    # Dinaikkan dari 128m (B0-3; D-40): koneksi yang sengaja ditahan memakan memori.
+    mem_limit: 256m
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
       interval: 10s

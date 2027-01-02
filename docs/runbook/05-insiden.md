@@ -189,6 +189,9 @@ sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik edge
 ```
 
 - `kehabisan memori`: container melewati batas RAM-nya. Lihat bagian [RAM].
+- Kalau yang kehabisan memori atau restart berulang `edge-caddy-1`: kemungkinan banjir
+  sambungan. Cara mencari dan memblokir sumbernya ada di
+  [runbook 02](02-deploy-stack.md#kalau-bermasalah).
 - Staging yang sengaja dihentikan (misalnya saat uji restore) memang memicu alert ini.
 - Alert singkat yang langsung diikuti `PULIH` saat sedang `naik` itu wajar.
 

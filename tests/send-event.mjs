@@ -83,14 +83,30 @@ function susun(klienDipakai, source, isi, ubah = {}) {
   return { path, header, badan };
 }
 
-function kirim({ path, header, badan }) {
+// Lewat alamat publik, pintu masuk membatasi 20 permintaan per 20 detik (B0-3). Jawaban 429
+// ditunggu selama Retry-After lalu dikirim ulang apa adanya: n8n belum melihat permintaan itu,
+// jadi tanda tangan dan nonce-nya masih berlaku.
+const tunggu = (ms) => new Promise((selesai) => setTimeout(selesai, ms));
+async function ikutiBatas(sekali) {
+  for (let percobaan = 1; ; percobaan += 1) {
+    const jawaban = await sekali();
+    if (jawaban.status !== 429 || percobaan === 3) return jawaban;
+    const detik = Math.min(Number(jawaban.jeda) || 20, 60);
+    console.log(`       (429, menunggu ${detik} detik sesuai Retry-After)`);
+    await tunggu(detik * 1000);
+  }
+}
+
+const kirim = (permintaan) => ikutiBatas(() => kirimSekali(permintaan));
+
+function kirimSekali({ path, header, badan }) {
   const modul = dasar.protocol === 'https:' ? https : http;
   return new Promise((selesai, galat) => {
     const permintaan = modul.request(new URL(path, dasar), { method: 'POST', headers: header, timeout: 30000 }, (jawab) => {
       let teks = '';
       jawab.setEncoding('utf8');
       jawab.on('data', (potongan) => { teks += potongan; });
-      jawab.on('end', () => selesai({ status: jawab.statusCode, teks }));
+      jawab.on('end', () => selesai({ status: jawab.statusCode, teks, jeda: jawab.headers['retry-after'] }));
     });
     permintaan.on('timeout', () => permintaan.destroy(new Error('tidak ada jawaban dalam 30 detik')));
     permintaan.on('error', galat);
@@ -100,7 +116,9 @@ function kirim({ path, header, badan }) {
 
 // Unggahan terputus: header menyatakan panjang penuh, hanya separuh yang dikirim, lalu
 // sisi tulis ditutup. Mengembalikan status jawaban, atau 0 bila sambungan diputus tanpa jawaban.
-function kirimTerputus({ path, header, badan }) {
+const kirimTerputus = (permintaan) => ikutiBatas(() => putusSekali(permintaan));
+
+function putusSekali({ path, header, badan }) {
   const port = Number(dasar.port || (dasar.protocol === 'https:' ? 443 : 80));
   const kepala = [`POST ${path} HTTP/1.1`, `Host: ${dasar.host}`, 'Connection: close',
     ...Object.entries(header).map(([nama, nilai]) => `${nama}: ${nilai}`), '', ''].join('\r\n');
@@ -116,7 +134,8 @@ function kirimTerputus({ path, header, badan }) {
     const akhiri = () => {
       const cocok = /^HTTP\/1\.1 (\d{3})/.exec(teks);
       soket.destroy();
-      selesai({ status: cocok ? Number(cocok[1]) : 0, teks: '' });
+      const jeda = /\r\nRetry-After: (\d+)\r\n/i.exec(teks);
+      selesai({ status: cocok ? Number(cocok[1]) : 0, teks: '', jeda: jeda?.[1] });
     };
     soket.setTimeout(30000, akhiri);
     soket.setEncoding('utf8');

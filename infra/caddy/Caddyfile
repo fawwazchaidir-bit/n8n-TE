@@ -1,4 +1,5 @@
-# Satu-satunya pintu publik (paket F0-3 dan F0-4, keputusan D-06): default tolak.
+# Satu-satunya pintu publik (paket F0-3, F0-4, dan B0-3; keputusan D-06): default tolak.
+# Memakai modul rate_limit, jadi hanya sah di image buatan sendiri (infra/caddy-build/).
 # Hanya /webhook/*, /healthz, dan /healthz/readiness (D-28) yang diteruskan ke n8n. Semua
 # path lain dijawab 403, dan nama host lain diputus tanpa jawaban. Editor tidak lewat sini;
 # dibuka lewat SSH tunnel (D-04).
@@ -8,10 +9,26 @@
 		# tanpa Content-Length, sehingga aturan 411 di bawah tidak bisa membedakannya.
 		# Penerima webhook tidak membutuhkan HTTP/2. HTTP/3 memakai UDP 443, tidak dibuka.
 		protocols h1
+		# Batas koneksi (B0-3; D-40, D-52). Jabat tangan TLS paling lama 5 detik, lalu header
+		# paling lama 5 detik lagi; seluruh permintaan beserta badannya 10 detik; sambungan
+		# diam ditutup sesudah 60 detik.
+		# "write": jawaban harus selesai terkirim dalam 60 detik sejak header diterima. Tanpa
+		# ini, klien yang tidak pernah membaca jawaban tanpa badan (403, 429) tidak pernah
+		# diputus. Jawaban n8n yang lebih lama dari itu ikut terputus.
+		timeouts {
+			read_header 5s
+			read_body 10s
+			write 60s
+			idle 60s
+		}
 	}
 	# Log bawaan (docker logs) menyertakan permintaan saat ada galat. Semua header dibuang
 	# (Caddy hanya menyensor Authorization dan Cookie, bukan X-FMS-*) dan query disensor.
 	log default {
+		# Pembatas permintaan menulis satu baris berisi alamat IP untuk TIAP penolakan 429.
+		# Penolakannya sudah tercatat di log akses, jadi baris itu dibuang: tidak menambah
+		# tempat penyimpanan IP, dan banjir tidak memenuhi docker logs.
+		exclude http.handlers.rate_limit
 		format filter {
 			wrap json
 			request>headers delete
@@ -70,6 +87,28 @@
 	}
 	handle @diteruskan {
 		route {
+			# Batas laju per alamat IP pengirim (B0-3; D-14, D-52), diperiksa paling dulu:
+			# permintaan yang ditolak 429 tidak pernah sampai ke n8n. Kuncinya alamat
+			# sambungan TCP ({remote_host}), bukan X-Forwarded-For yang bisa dipalsukan.
+			# 20 per jendela geser 20 detik = rata-rata 60 per menit, paling banyak 20
+			# sekaligus. Nama zona berlaku untuk seluruh Caddy, jadi dibedakan per instance.
+			@webhook vars_regexp {http.request.orig_uri} ^/webhook/
+			rate_limit @webhook {
+				zone webhook_{args[1]} {
+					key {remote_host}
+					events 20
+					window 20s
+				}
+			}
+			# /healthz dan /healthz/readiness: jatah sendiri yang longgar untuk pemantau uptime.
+			@kesehatan vars_regexp {http.request.orig_uri} ^/healthz
+			rate_limit @kesehatan {
+				zone kesehatan_{args[1]} {
+					key {remote_host}
+					events 300
+					window 1m
+				}
+			}
 			# 256 KiB = 262.144 byte (D-57). Ditulis KiB karena "KB" di Caddy berarti 1.000.
 			# Jawaban 413, sebelum tersambung ke n8n. lib-router memeriksa ulang.
 			request_body {
@@ -107,12 +146,12 @@
 
 n8n.trilogikaedutama.id {
 	import log_akses n8n
-	import pintu_n8n n8n-prod:5678
+	import pintu_n8n n8n-prod:5678 prod
 }
 
 n8n-staging.trilogikaedutama.id {
 	import log_akses n8n-staging
-	import pintu_n8n n8n-staging:5678
+	import pintu_n8n n8n-staging:5678 staging
 }
 
 # Redirect ditulis sendiri supaya header Server ikut hilang dan permintaannya tercatat.

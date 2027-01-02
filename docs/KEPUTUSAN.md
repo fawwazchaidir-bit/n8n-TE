@@ -1048,3 +1048,40 @@ Disahkan lewat D-81 dan D-82.
 | Proses ulang | Hitungan percobaan tidak direset: satu kegagalan lagi langsung `dead` |
 | Bentuk isi alert | Nama workflow paling panjang 80 karakter, jenis event 100, awalan nama node yang dibuang 100 |
 | Baris galat database di journal | 300 karakter (dulu 150, dan dikirim ke Telegram) |
+
+## Catatan developer B0-3
+
+Rate limit dan batas koneksi Caddy, menjawab D-14, D-40, dan D-52 serta temuan m-3.
+
+- Dipilih cara A (modul `github.com/mholt/caddy-ratelimit` v0.1.0). Cara B hanya bisa membatasi
+  sambungan baru: satu sambungan HTTP/1.1 bisa membawa banyak permintaan, dan firewall tidak
+  bisa menjawab 429 dengan `Retry-After`.
+- Biner dibuat dengan `go build` atas `go.mod` dan `go.sum` yang ikut di repo, bukan lewat
+  `xcaddy`, supaya semua versi modul terkunci dan hasilnya bisa dibandingkan per byte. Hasil
+  build di CI dan di server harus sama dengan sha256 di `infra/caddy-build/Dockerfile`. Tag
+  build sama dengan rilis resmi, jadi dependensinya sama ditambah modul rate limit.
+- Modul tidak punya parameter "burst". "60 per menit dengan burst 20" dipakai sebagai 20
+  permintaan per jendela geser 20 detik, per IP dan per instance.
+- Baris log modul per penolakan (memuat IP) tidak ditulis; penolakan tetap ada di log akses.
+- Uji banjir developer, server tiruan dengan 1 CPU, 1.000 permintaan tak bertanda tangan
+  berisi 2 KB, 300 serentak: tanpa batas laju event sah tertunda sampai 45,6 detik; dengan
+  batas laju paling lama 2,3 sampai 2,5 detik (20 jawaban 401, 980 jawaban 429).
+- Memori Caddy dalam uji terpisah (256 MB, 0,25 CPU): 1.000 sambungan tertahan 60 MB; sekitar
+  2.700 sambungan 145 MB; pada 6.000 percobaan serentak (separuhnya gagal jabat tangan)
+  220 MB.
+- Ditambah batas `write` 60 detik, yang tidak ada di instruksi: tinjauan menemukan klien yang
+  tidak membaca jawaban tanpa badan (403, 429) tidak pernah diputus. Jawaban n8n yang lebih
+  lama dari 60 detik ikut terputus; pengirim mengulang dengan `event_id` yang sama.
+- **Belum tertutup:** jumlah sambungan serentak per IP tidak dibatasi. Sekitar 7.500 sambungan
+  diam (masing-masing sesudah satu permintaan) dari satu sumber menghabiskan 256 MB, lalu
+  Docker menyalakan Caddy lagi. Banjir dari banyak IP juga tidak dicakup.
+
+### Angka dan pilihan B0-3 yang belum ditetapkan instruksi
+
+| Hal | Nilai |
+| --- | --- |
+| Batas `/webhook/*` | 20 permintaan per 20 detik per IP per instance (dari usulan 60 per menit, burst 20) |
+| Batas `/healthz` dan `/healthz/readiness` | 300 per menit per IP per instance |
+| Batas koneksi | `read_header` 5 detik, `read_body` 10 detik, `idle` 60 detik, memori Caddy 256 MB (usulan instruksi, dipakai apa adanya) |
+| Batas tulis jawaban | `write` 60 detik (tambahan developer) |
+| Skrip uji | `send-event.mjs` dan `uji-b0-1.mjs` menunggu sesuai `Retry-After`, paling banyak dua kali ulang; `periksa` menunggu 21 detik lalu mengulang sekali |

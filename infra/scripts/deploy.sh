@@ -176,9 +176,17 @@ segarkan() {
   done
 }
 
+# Image Caddy dibuat di server dari infra/caddy-build/ (B0-3). Yang pertama beberapa menit
+# (mengunduh modul Go lalu mengompilasi), selanjutnya dari cache.
+bangun_caddy() {
+  info "Membangun image Caddy"
+  stack edge build caddy
+}
+
 # Caddyfile yang rusak baru ketahuan saat Caddy dimulai ulang, jadi diperiksa dulu.
 caddyfile_sah() {
-  docker run --rm --network none -v "$INFRA/caddy:/etc/caddy:ro" "$(stack edge config --images)" \
+  docker run --rm --pull never --network none -v "$INFRA/caddy:/etc/caddy:ro" \
+    "$(stack edge config --images)" \
     caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 }
 
@@ -357,8 +365,20 @@ perintah_naik() {
   for instance in "${INSTANCES[@]}" edge; do
     stack "$instance" config --quiet || gagal "Konfigurasi compose $instance tidak sah."
   done
+  # /etc/caddy dibaca dari repo: kalau commit ini mengubah Caddyfile, Caddy lama yang masih
+  # jalan belum tentu bisa membacanya pada restart berikutnya.
+  local mundur="Tidak ada container yang diubah. Kembalikan commit sebelumnya sebelum restart atau reboot apa pun."
+  if ! bangun_caddy; then
+    # "naik staging" dan "naik prod" tidak mengganti Caddy: pemulihan instance tidak boleh
+    # tertahan build yang gagal selama image yang sudah ada bisa memeriksa Caddyfile.
+    if [[ $bagian != staging && $bagian != prod ]] ||
+      ! docker image inspect "$(stack edge config --images)" >/dev/null 2>&1; then
+      gagal "Image Caddy gagal dibangun (pesan di atas). $mundur"
+    fi
+    info "PERINGATAN: image Caddy gagal dibangun. Melanjutkan dengan image yang sudah ada."
+  fi
   caddyfile_sah >/dev/null ||
-    gagal "infra/caddy/Caddyfile tidak sah (pesan di atas). Tidak ada yang diubah."
+    gagal "infra/caddy/Caddyfile tidak sah (pesan di atas). $mundur"
   for instance in "${INSTANCES[@]}"; do buat_jaringan_edge "$instance"; done
   pasang_monitor
   case $bagian in
@@ -599,7 +619,42 @@ tanpa_aaaa() {
 
 caddyfile_sah_diam() { caddyfile_sah >/dev/null 2>&1; }
 
-kode_http() {
+sha_caddy() { stack edge exec -T caddy sha256sum /usr/bin/caddy 2>/dev/null | cut -d' ' -f1; }
+
+# Biner Caddy yang berjalan sama dengan yang dikunci di Dockerfile (B0-3).
+caddy_terkunci() {
+  local mau
+  mau=$(grep -oE "[0-9a-f]{64}  /caddy" "$INFRA/caddy-build/Dockerfile" | cut -d' ' -f1)
+  [[ -n $mau && $(sha_caddy) == "$mau" ]]
+}
+
+# Batas laju dan batas koneksi ada di konfigurasi yang sedang dipakai Caddy, bukan hanya
+# di berkas, dan angkanya sama. Dibaca dari API admin di dalam container.
+caddy_berbatas() {
+  local konfig zona batas
+  konfig=$(stack edge exec -T caddy wget -qO- http://127.0.0.1:2019/config/ 2>/dev/null) || return 1
+  batas='{"key":"{http.request.remote.host}","max_events":20,"window":20000000000}'
+  for zona in webhook_prod webhook_staging; do
+    [[ $konfig == *"\"$zona\":$batas"* ]] || return 1
+  done
+  [[ $konfig == *'"read_header_timeout":5000000000'* && $konfig == *'"read_timeout":10000000000'* &&
+    $konfig == *'"write_timeout":60000000000'* && $konfig == *'"idle_timeout":60000000000'* ]]
+}
+
+# Jawaban 429 berarti kena batas laju (B0-3), misalnya periksa dijalankan tepat sesudah skrip
+# uji. Jendelanya 20 detik, jadi tunggu sekali lalu ulangi.
+ulangi_bila_429() {
+  local kode
+  kode=$("$@")
+  if [[ $kode == 429 ]]; then
+    sleep 21
+    kode=$("$@")
+  fi
+  printf '%s' "$kode"
+}
+
+kode_http() { ulangi_bila_429 kode_http_sekali "$1"; }
+kode_http_sekali() {
   curl -sS --noproxy '*' -m 15 -o /dev/null -w '%{http_code}' "$1" 2>/dev/null || true
 }
 
@@ -617,7 +672,8 @@ tunggu_https() {
 
 # Jawaban untuk badan permintaan text/plain sebesar <byte>.
 # kode_badan <url> <byte> [tanpa-panjang|terkompresi] [jenis konten]
-kode_badan() {
+kode_badan() { ulangi_bila_429 kode_badan_sekali "$@"; }
+kode_badan_sekali() {
   local -a kirim=(--data-binary @-)
   [[ ${3:-} != tanpa-panjang ]] || kirim=(-T -)
   [[ ${3:-} != terkompresi ]] || kirim=(-H 'Content-Encoding: gzip' --data-binary @-)
@@ -687,7 +743,11 @@ jejak_log_aman() {
   [[ $baris == *'"status":403'* ]] || return 1
   hasil=$(fail2ban-regex "${baris/'"status":403'/'"status":401'}" \
     /etc/fail2ban/filter.d/integrasi-web.conf 2>/dev/null) || return 1
-  [[ $hasil == *'1 matched'* ]]
+  [[ $hasil == *'1 matched'* ]] || return 1
+  # Jawaban 429 (kena batas laju, B0-3) tidak ikut dihitung sebagai 401.
+  hasil=$(fail2ban-regex "${baris/'"status":403'/'"status":429'}" \
+    /etc/fail2ban/filter.d/integrasi-web.conf 2>/dev/null) || return 1
+  [[ $hasil == *'0 matched'* ]]
 }
 
 # Keluaran "status" memuat IP yang diblokir, jadi tidak diteruskan.
@@ -793,6 +853,9 @@ perintah_periksa() {
   done
   cek "edge caddy sehat" sehat edge caddy
   cek "Caddyfile di repo sah" caddyfile_sah_diam
+  cek "edge caddy memakai biner yang dikunci (infra/caddy-build)" caddy_terkunci
+  cek "edge caddy: batas laju dan batas koneksi terpasang" caddy_berbatas
+  printf 'sha256 biner Caddy: %s\n' "$(sha_caddy || true)"
 
   judul "2. Port di server (ss -tln)"
   ss -Htlnp | awk '{print $4, $6}' | sort -u | saring
