@@ -6,3 +6,6 @@ docker-ce-cli=5:29.10.2-1
 containerd.io=2.4.3-1
 docker-buildx-plugin=0.39.1-1
 docker-compose-plugin=5.8.1-1
+# Image Caddy dibuat sendiri (paket B0-3) dan dikunci di infra/caddy-build/. Dicatat juga di
+# sini sebagai komentar, sebab baris tanpa "#" di berkas ini dipasang sebagai paket apt.
+# caddy v2.11.9 + github.com/mholt/caddy-ratelimit v0.1.0

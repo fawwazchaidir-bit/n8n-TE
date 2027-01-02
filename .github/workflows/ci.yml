@@ -114,15 +114,36 @@ jobs:
           periksa -f infra/docker-compose.edge.yml
           [ ! -f infra/docker-compose.restore.yml ] ||
             periksa --env-file infra/instance/prod.conf -f infra/docker-compose.restore.yml
-          docker run --rm --network none -v "$PWD/infra/caddy:/etc/caddy:ro" \
-            "$(docker compose -f infra/docker-compose.edge.yml config --images)" \
-            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-          # Aturan keras 2: semua image dikunci dengan versi dan digest, tanpa latest.
+          # Aturan keras 2: semua image dikunci dengan versi dan digest, tanpa latest. Image
+          # Caddy dibuat sendiri (B0-3), jadi yang diperiksa adalah baris FROM-nya.
           sort -u "$RUNNER_TEMP/image.txt"
-          if grep -vE '^[a-z0-9./_-]+:[0-9][A-Za-z0-9._-]*@sha256:[0-9a-f]{64}$' "$RUNNER_TEMP/image.txt"; then
+          if grep -vxE 'localhost/integrasi-caddy:[0-9][A-Za-z0-9._-]*' "$RUNNER_TEMP/image.txt" |
+            grep -vE '^[a-z0-9./_-]+:[0-9][A-Za-z0-9._-]*@sha256:[0-9a-f]{64}$'; then
             echo "::error::Ada image yang tidak dikunci dengan versi dan digest"
             exit 1
           fi
+          if grep -rhiE '^[[:space:]]*(FROM[[:space:]]|COPY[[:space:]].*--from=|#[[:space:]]*syntax[[:space:]]*=)' \
+            infra --include='*Dockerfile*' |
+            grep -vE '^(FROM [a-z0-9./_-]+:[0-9][A-Za-z0-9._-]*@sha256:[0-9a-f]{64}( AS [a-z]+)?|COPY --from=bangun .*)$'; then
+            echo "::error::Ada image di Dockerfile yang tidak dikunci dengan versi dan digest"
+            exit 1
+          fi
+
+      # Build gagal kalau biner hasilnya tidak sama dengan sha256 di Dockerfile.
+      - name: Bangun image Caddy
+        run: docker compose -f infra/docker-compose.edge.yml build caddy
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.15.1"
+
+      - name: Validasi Caddyfile dan uji batas laju serta batas koneksi
+        run: |
+          set -euo pipefail
+          image="$(docker compose -f infra/docker-compose.edge.yml config --images)"
+          docker run --rm --pull never --network none -v "$PWD/infra/caddy:/etc/caddy:ro" "$image" \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          node tests/uji-caddy.mjs "$image"
 
   shellcheck:
     name: shellcheck

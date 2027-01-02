@@ -1,7 +1,7 @@
 # Log Keputusan
 
 Sumber: "Instruksi Developer Fase 0 — Infrastruktur Integrasi n8n" (24 Des 2026), termasuk revisi v1.1 sampai v1.10,
-dan "Instruksi Developer Fase B-0" revisi v1.1 (D-71 sampai D-76).
+dan "Instruksi Developer Fase B-0" revisi v1.1 sampai v1.8 (D-71 sampai D-88).
 Hanya sesi perencana dan pemilik yang mengubah keputusan.
 
 ## Keputusan dan asumsi
@@ -397,6 +397,32 @@ Disalin dari "Instruksi Developer Fase B-0" revisi v1.5.
 | D-80 | Umur pesan galat mentah di `failed_events` | Disetujui, diperluas: kolom `error` di semua baris `failed_events`, dengan atau tanpa `event_id` dan apa pun statusnya, diganti dengan bentuk tersaring (`bentuk_galat`) 90 hari setelah dibuat. Kolomnya tidak dikosongkan total, supaya galat lama yang belum selesai tetap bisa didiagnosis tanpa data pribadi. Baris tetap ada. Aturan `payload` D-47 tidak berubah. Alasannya: sejak B0-2 pesan utuh disimpan di tabel ini, dan angka 90 hari sejalan dengan batas log teknis (D-34, D-78) yang akan ditulis di pemberitahuan privasi |
 | D-81 | Batas 4.000 karakter untuk mencocokkan kode galat | Disetujui |
 | D-82 | Angka lain di tabel "Angka dan pilihan B0-2 yang belum ditetapkan instruksi" | Disetujui seperti tertulis: daftar kode di `00-error-handler` dengan arti di runbook 05, redaman `[DEAD]` per `event_id`, redaman `UNKNOWN` per sidik pesan tersaring, dan penyaring `bentuk_galat` yang sama dengan sebelum B0-2 |
+
+## Keputusan Fase B-0 revisi v1.7 dan v1.8 (D-83 sampai D-88)
+
+Jawaban audit PR #26 (B0-3, commit `33f96cc`) dan hasil uji banjir staging, 2 Jan 2027. Disahkan
+pemilik. Disalin dari "Instruksi Developer Fase B-0" revisi v1.7 dan v1.8. Tag `b0-v1` tidak dibuat
+sebelum B0-3b terpasang di produksi (usul auditor, disahkan pemilik 2 Jan 2027).
+
+| Kode | Hal | Keputusan |
+| --- | --- | --- |
+| D-83 | Batas sambungan serentak per IP | Disetujui sebagai paket kecil B0-3b, wajib selesai sebelum router pertama dinyalakan. Angka awal 200 sambungan per IP. Dasarnya bukti audit: 7.500 sambungan diam dari satu alamat memakai 325 MB, melewati batas memori Caddy 256 MB. Aturan dipasang di rantai yang benar-benar dilalui port yang dibuka Docker (misalnya `DOCKER-USER`), karena aturan `ufw` biasa bisa dilewati Docker. Uji wajib: dari luar server, sambungan ke-201 dari satu IP ditolak, IP lain tetap dilayani, dan pemantau uptime tidak terblokir. Angka final dicatat setelah uji |
+| D-84 | `/healthz` 300 permintaan per menit per IP | Disetujui |
+| D-85 | Batas 20 permintaan per 20 detik per IP (shared hosting), diubah menjadi 10 per 10 detik oleh D-87 | Disetujui, dengan syarat setiap pengirim ke router n8n (Web utama, LMS, FMS, TE One) menangani jawaban 429: menunggu sesuai header `Retry-After`, mengirim ulang event yang sama dengan `event_id` dan `Idempotency-Key` yang sama, dan tidak menghitung 429 sebagai percobaan gagal. Syarat ini dimasukkan ke aturan pengiriman Blueprint v0.2 dan ke paket outbox n8n tiap aplikasi |
+| D-86 | Batas waktu tulis 60 detik | Disetujui |
+| D-87 | Ubah D-85 dari 20 permintaan per 20 detik menjadi 10 per 10 detik per IP | Disetujui. Rata-rata tetap 60 per menit. Kiriman sah lebih dari 10 sekaligus dari satu IP dijawab 429 dan diulang pengirim sesuai D-85. Karena Web utama, LSP, dan LMS berbagi satu IP di shared hosting, worker outbox n8n di setiap aplikasi mengirim berurutan (tidak paralel) dan menghormati `Retry-After`, supaya antrean yang menumpuk setelah gangguan tidak saling berebut jatah. Dikerjakan di PR #26, lalu diaudit dan diuji banjir ulang |
+| D-88 | `N8N_RUNNERS_AUTO_SHUTDOWN_TIMEOUT=0` di staging dan produksi, dan batas tunggu pengirim minimal 15 detik | Disetujui, lewat PR kecil terpisah yang selesai sebelum router pertama dinyalakan dan sebelum tag b0-v1. Pemakaian memori runner yang selalu menyala dicatat di tinjauan B0-7. Batas tunggu minimal 15 detik per permintaan ke router dimasukkan ke aturan pengiriman Blueprint v0.2 |
+
+Uji banjir B0-3 di staging **belum lolos** (commit `33f96cc`, batas 20 per 20 detik): banjir
+1.000 permintaan (20 × 401, 980 × 429), 30 dari 30 event sah diterima, tetapi satu butuh
+**6,28 detik** (uji sebelumnya **5,63 detik**). Kesimpulan auditor: event sah antre di belakang
+20 permintaan yang diloloskan sekaligus. Terpisah dari itu, runner n8n tidur setelah 15 detik
+menganggur, sehingga event pertama setelah sepi butuh 6,0–6,5 detik walau tanpa banjir.
+
+Syarat lulus uji banjir tetap: semua event sah tercatat dalam 5 detik. Bila setelah D-87 dan
+D-88 masih meleset tipis, developer melaporkan angkanya dan pemilik memutuskan apakah syaratnya
+diubah ke persentil (misalnya 95% dalam 5 detik, maksimum 10 detik). Event integrasi bersifat
+asinkron, jadi selisih beberapa detik tidak berdampak ke peserta.
 
 ## Gate keluar Fase 0
 
@@ -1048,3 +1074,41 @@ Disahkan lewat D-81 dan D-82.
 | Proses ulang | Hitungan percobaan tidak direset: satu kegagalan lagi langsung `dead` |
 | Bentuk isi alert | Nama workflow paling panjang 80 karakter, jenis event 100, awalan nama node yang dibuang 100 |
 | Baris galat database di journal | 300 karakter (dulu 150, dan dikirim ke Telegram) |
+
+## Catatan developer B0-3
+
+Rate limit dan batas koneksi Caddy, menjawab D-14, D-40, dan D-52 serta temuan m-3.
+
+- Dipilih cara A (modul `github.com/mholt/caddy-ratelimit` v0.1.0). Cara B hanya bisa membatasi
+  sambungan baru: satu sambungan HTTP/1.1 bisa membawa banyak permintaan, dan firewall tidak
+  bisa menjawab 429 dengan `Retry-After`.
+- Biner dibuat dengan `go build` atas `go.mod` dan `go.sum` yang ikut di repo, bukan lewat
+  `xcaddy`, supaya semua versi modul terkunci dan hasilnya bisa dibandingkan per byte. Hasil
+  build di CI dan di server harus sama dengan sha256 di `infra/caddy-build/Dockerfile`. Tag
+  build sama dengan rilis resmi, jadi dependensinya sama ditambah modul rate limit.
+- Modul tidak punya parameter "burst". Awalnya "60 per menit dengan burst 20" dipakai sebagai
+  20 permintaan per jendela geser 20 detik. Sesudah uji staging, D-87 mengubahnya menjadi 10
+  per 10 detik (rata-rata tetap 60 per menit), per IP dan per instance.
+- Baris log modul per penolakan (memuat IP) tidak ditulis; penolakan tetap ada di log akses.
+- Uji banjir developer (batas 20 per 20 detik), server tiruan dengan 1 CPU, 1.000 permintaan tak bertanda tangan
+  berisi 2 KB, 300 serentak: tanpa batas laju event sah tertunda sampai 45,6 detik; dengan
+  batas laju paling lama 2,3 sampai 2,5 detik (20 jawaban 401, 980 jawaban 429).
+- Memori Caddy dalam uji terpisah (256 MB, 0,25 CPU): 1.000 sambungan tertahan 60 MB; sekitar
+  2.700 sambungan 145 MB; pada 6.000 percobaan serentak (separuhnya gagal jabat tangan)
+  220 MB.
+- Ditambah batas `write` 60 detik, yang tidak ada di instruksi: tinjauan menemukan klien yang
+  tidak membaca jawaban tanpa badan (403, 429) tidak pernah diputus. Jawaban n8n yang lebih
+  lama dari 60 detik ikut terputus; pengirim mengulang dengan `event_id` yang sama.
+- **Belum tertutup** (dikerjakan di B0-3b, D-83): jumlah sambungan serentak per IP tidak dibatasi. Sekitar 7.500 sambungan
+  diam (masing-masing sesudah satu permintaan) dari satu sumber menghabiskan 256 MB, lalu
+  Docker menyalakan Caddy lagi. Banjir dari banyak IP juga tidak dicakup.
+
+### Angka dan pilihan B0-3 yang belum ditetapkan instruksi
+
+| Hal | Nilai |
+| --- | --- |
+| Batas `/webhook/*` | 10 permintaan per 10 detik per IP per instance (D-87; awalnya 20 per 20 detik dari usulan 60 per menit, burst 20) |
+| Batas `/healthz` dan `/healthz/readiness` | 300 per menit per IP per instance (D-84) |
+| Batas koneksi | `read_header` 5 detik, `read_body` 10 detik, `idle` 60 detik, memori Caddy 256 MB (usulan instruksi, dipakai apa adanya) |
+| Batas tulis jawaban | `write` 60 detik (tambahan developer, disetujui D-86) |
+| Skrip uji | `send-event.mjs` dan `uji-b0-1.mjs` menunggu sesuai `Retry-After`, paling banyak dua kali ulang; `periksa` menunggu 11 detik lalu mengulang sekali |
