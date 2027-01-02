@@ -53,6 +53,7 @@ Runbook berada di `docs/runbook/` dan ditambahkan oleh paketnya masing-masing.
 | Validasi JSON di `workflows/`, `samples/`, dan `infra/` | F0-1, ada isi sejak F0-3 |
 | Validasi Docker Compose, image terkunci versi dan digest, dan Caddyfile | F0-3 |
 | Image Caddy dibangun ulang (biner harus sama) dan diuji: batas laju, batas koneksi (`tests/uji-caddy.mjs`) | B0-3 |
+| Batas sambungan serentak per IP diuji di network namespace sementara (`tests/uji-batas-sambungan.mjs`) | B0-3b |
 | Migrasi dijalankan dua kali di Postgres 17 sementara | F0-5 |
 | Tes vektor tanda tangan dan isi workflow (`tests/*.test.mjs`) | F0-6 |
 

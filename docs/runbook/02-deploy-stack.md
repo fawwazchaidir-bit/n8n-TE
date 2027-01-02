@@ -9,7 +9,7 @@ Fase 0 (keputusan pemilik 26 Des 2026, `docs/KEPUTUSAN.md`).
 
 | Project | Isi | Yang bisa dijangkau dari luar |
 | --- | --- | --- |
-| `edge` | Caddy (dibangun dari `infra/caddy-build/`) | Port 80 dan 443: hanya `/webhook/*`, `/healthz`, dan `/healthz/readiness`, sisanya 403 (lihat "Kontrol akses") |
+| `edge` | Caddy (dibangun dari `infra/caddy-build/`) | Port 80 dan 443: hanya `/webhook/*`, `/healthz`, dan `/healthz/readiness`, sisanya 403 (lihat "Kontrol akses"). Paling banyak 200 sambungan serentak per IP |
 | `prod` | n8n, task runner, Postgres | Tidak ada. Editor di `127.0.0.1:5678` server |
 | `staging` | n8n, task runner, Postgres | Tidak ada. Editor di `127.0.0.1:5679` server |
 
@@ -268,6 +268,121 @@ Yang perlu diketahui:
 - Jendela 10 menit fail2ban adalah perkiraan dari laju, jadi pengirim yang sedikit di
   bawah 20 per 10 menit masih bisa terblokir.
 
+## Batas sambungan serentak per IP (paket B0-3b)
+
+Satu alamat IP paling banyak memegang **200 sambungan** sekaligus ke port 80 dan 443
+(dihitung bersama). Sambungan ke-201 ditolak di firewall, sebelum sampai ke Caddy. Alamat lain
+tidak terpengaruh. Tanpa batas ini, ribuan sambungan diam dari satu alamat bisa menghabiskan
+memori Caddy (D-83).
+
+- Aturannya tabel nftables sendiri (`ip integrasi_batas`, berkas
+  `infra/nftables/batas-sambungan.nft`) di rantai prerouting. Aturan ufw biasa tidak dilalui
+  port yang dibuka Docker.
+- `naik` memasangnya; `integrasi-batas-sambungan.service` memuatnya lagi sesudah reboot.
+  `periksa` memastikan keduanya.
+- Yang dihitung sambungan ke alamat server ini, per alamat asal, termasuk dari server sendiri
+  lewat 127.0.0.1 (`periksa` dan `monitor.sh` hanya memakai beberapa). Sambungan keluar n8n ke
+  internet tidak dihitung.
+- Semua perangkat di balik satu IP publik berbagi jatah, misalnya satu kantor atau satu
+  shared hosting.
+- Sambungan yang sudah diputus Caddy masih dihitung sekitar satu menit kalau klien belum
+  menutupnya.
+- **Yang belum dibatasi:** serangan dari banyak alamat sekaligus, dan penyerang yang sengaja
+  merekayasa paketnya supaya sambungannya tidak terhitung (sifat hitungan di pelacak koneksi).
+  Batas ini menahan penyalahgunaan biasa, bukan serangan sengaja seperti itu.
+
+### Memasang di server
+
+Catat dulu commit yang sedang jalan, untuk jalan kembali:
+
+```bash
+sudo git -C /opt/n8n-TE rev-parse --short HEAD
+```
+
+```bash
+sudo git -C /opt/n8n-TE fetch origin
+```
+
+```bash
+sudo git -C /opt/n8n-TE checkout --detach <COMMIT-PAKET>
+```
+
+```bash
+sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik edge
+```
+
+Yang harus muncul: `OK batas 200 sambungan serentak per IP ...`,
+`OK batas sambungan dimuat lagi sesudah reboot`, dan `HASIL: semua pemeriksaan lolos`.
+
+Kalau commit ini juga membawa paket lain yang butuh `naik staging` atau `naik prod`, jalankan
+`naik edge` lebih dulu. Selama belum, `periksa` menandai batas sambungan `GAGAL`.
+
+### Uji dari luar server (wajib)
+
+Batas ini berlaku untuk seluruh server, jadi cukup diuji lewat alamat staging. Sambungan uji
+lepas sendiri sekitar dua menit sesudah dibuat, jadi **siapkan langkah 1 dan 2 dulu**.
+
+1. **Di server**, jalankan pengambil angka memori Caddy di latar belakang (sekitar 3 menit):
+
+```bash
+sudo -v && (for i in $(seq 1 60); do sudo docker stats --no-stream --format '{{.MemUsage}}' edge-caddy-1; sleep 1; done > /tmp/b03b-stats.txt) &
+```
+
+2. **Di HP dengan data seluler** (bukan Wi-Fi yang sama), buka
+   `https://n8n-staging.trilogikaedutama.id/healthz`. Biarkan halamannya terbuka.
+3. **Di laptop** (PowerShell), jalankan satu baris ini. Ia membuka 205 sambungan, masing-masing
+   mengirim satu permintaan lalu diam, kemudian mencoba satu sambungan lagi:
+
+```powershell
+$h = "n8n-staging.trilogikaedutama.id"; $mulai = Get-Date; $t = 1..205 | ForEach-Object { try { $c = New-Object Net.Sockets.TcpClient($h, 443); $s = New-Object Net.Security.SslStream($c.GetStream()); $s.AuthenticateAsClient($h, $null, [Security.Authentication.SslProtocols]::Tls12, $false); $b = [Text.Encoding]::ASCII.GetBytes("GET /healthz HTTP/1.1`r`nHost: $h`r`n`r`n"); $s.Write($b); $c } catch { } }; "tersambung: $(@($t).Count) dari 205, $([int]((Get-Date) - $mulai).TotalSeconds) detik"; curl.exe -s -m 10 "https://$h/healthz"; "sambungan berikutnya, kode keluar: $LASTEXITCODE"
+```
+
+   Hasil yang benar:
+
+   - `tersambung: 200 dari 205`, atau kurang beberapa kalau laptop atau perangkat lain di
+     jaringan yang sama sedang membuka situs ini. Kalau jauh di bawah 200, kirim keluarannya.
+   - `sambungan berikutnya, kode keluar: 7`, tanpa jawaban apa pun sebelumnya: sambungan
+     ke-201 ditolak.
+   - Kalau waktunya lebih dari 100 detik, sambungan pertama sudah lepas dan hasilnya tidak sah.
+
+4. **Dalam 1 menit sesudah hasil muncul**, muat ulang halaman di HP: harus tetap
+   `{"status":"ok"}`.
+5. **Pemantau uptime eksternal** tetap hijau (runbook 05 bagian 1.6).
+6. **Di server**, sekitar 3 menit sesudah langkah 1, ambil memori Caddy tertinggi (harus jauh
+   di bawah 256 MiB) dan hitungan penolakan (`counter packets` lebih dari nol):
+
+```bash
+sort -hr /tmp/b03b-stats.txt | head -n 3
+```
+
+```bash
+sudo nft list table ip integrasi_batas | grep counter
+```
+
+Sesudah selesai, tutup sambungannya **di laptop**:
+
+```powershell
+$t | ForEach-Object { $_.Close() }
+```
+
+### Membatalkan B0-3b
+
+Matikan aturannya (unit ini menghapus tabelnya saat berhenti), lalu hapus kedua berkasnya:
+
+```bash
+sudo systemctl disable --now integrasi-batas-sambungan
+```
+
+```bash
+sudo rm /etc/systemd/system/integrasi-batas-sambungan.service /etc/nftables.d/integrasi-batas-sambungan.nft && sudo systemctl daemon-reload
+```
+
+Lalu kembali ke commit sebelumnya, supaya `naik` berikutnya tidak memasangnya lagi:
+
+```bash
+sudo git -C /opt/n8n-TE checkout --detach <COMMIT-SEBELUMNYA>
+```
+
 ## Batas laju dan batas koneksi (paket B0-3)
 
 | Batas di Caddy | Nilai | Yang terjadi bila lewat |
@@ -292,10 +407,10 @@ Yang perlu diketahui:
   sendiri bila kena 429; `uji-b0-2.mjs` yang kena 429 cukup dijalankan lagi sesudah 10 detik.
 - 429 tidak dihitung ke blokir fail2ban. Blokirnya tetap hanya untuk 401.
 - Penolakan 429 tercatat di log akses (`"status":429`), bukan di `docker logs`.
-- **Yang belum dibatasi:** jumlah sambungan serentak per IP, dan serangan dari banyak IP
-  sekaligus. Dalam uji developer (256 MB, 0,25 CPU), sekitar 7.500 sambungan diam dari satu
-  sumber menghabiskan memori Caddy. Sambungan yang tidak membaca jawaban memakan lebih banyak
-  lagi, tetapi diputus sesudah 60 detik. Kalau itu terjadi, lihat "Kalau bermasalah".
+- Jumlah sambungan serentak per IP dibatasi terpisah (lihat "Batas sambungan serentak per IP").
+- **Yang belum dibatasi:** serangan dari banyak IP sekaligus. Sambungan yang tidak membaca
+  jawaban memakan memori lebih banyak, tetapi diputus sesudah 60 detik. Kalau Caddy kehabisan
+  memori, lihat "Kalau bermasalah".
 
 ### Memasang di server
 
@@ -384,8 +499,11 @@ baris yang memuat `| 30 event |`. Begitu baris bernomor `5` di bawahnya muncul, 
 (PowerShell) jalankan banjirnya:
 
 ```powershell
-curl.exe --parallel --parallel-max 300 -s --connect-timeout 5 -m 10 -o NUL -w "%{http_code}\n" -X POST -H "Content-Type: application/json" -d "{}" "https://n8n-staging.trilogikaedutama.id/webhook/in/test?n=[1-1000]" | Group-Object -NoElement | Format-Table Count, Name
+curl.exe --parallel --parallel-max 150 -s --connect-timeout 5 -m 10 -o NUL -w "%{http_code}\n" -X POST -H "Content-Type: application/json" -d "{}" "https://n8n-staging.trilogikaedutama.id/webhook/in/test?n=[1-1000]" | Group-Object -NoElement | Format-Table Count, Name
 ```
+
+Angka 150 sengaja di bawah batas 200 sambungan per IP (B0-3b), supaya yang diuji tetap batas
+laju. Di atas 200, sebagian permintaan gagal tersambung dan tercatat `000`.
 
 Hasil yang benar:
 
@@ -744,6 +862,7 @@ database tidak berubah hanya karena berkasnya diganti.
 | `Image Caddy gagal dibangun` | Periksa disk (`df -h /`), lalu akses server ke Docker Hub dan `proxy.golang.org`, dan jalankan lagi. Kalau checkout sudah pindah ke commit baru, kembalikan dulu commit lama sebelum restart atau reboot apa pun |
 | Pembangunan berhenti di `sha256sum ... FAILED` | Biner hasil build berbeda dari yang diaudit. Jangan dipaksa; laporkan ke developer |
 | Pengirim atau pemantau dijawab 429 | Lebih dari jatah per IP (lihat "Batas laju dan batas koneksi"). Pengirim yang benar menunggu sesuai `Retry-After` |
+| Satu alamat tidak bisa tersambung sama sekali, alamat lain bisa | Alamat itu memegang 200 sambungan (B0-3b), atau diblokir fail2ban. Hitungan `sudo nft list table ip integrasi_batas` yang naik menandakan batas sambungan |
 | Caddy berulang kali mati dan menyala (alert `[CONTAINER]`) | Kemungkinan dibanjiri sambungan. Cari alamatnya: `sudo docker exec edge-caddy-1 netstat -tn 2>/dev/null \| awk '$4 ~ /:443$/ {sub(/^::ffff:/, "", $5); sub(/:[0-9]+$/, "", $5); print $5}' \| sort \| uniq -c \| sort -rn \| head`, lalu blokir: `sudo fail2ban-client set integrasi-web banip <IP>` |
 | `password ... cocok` atau `kunci ... cocok` `GAGAL` | Berkas di server tidak sama dengan data. Ikuti "Memulihkan rahasia" |
 | n8n tidak pernah sehat, log berisi `Mismatching encryption keys` | Berkas `n8n_encryption_key` tidak cocok dengan data. Pulihkan dari password manager |

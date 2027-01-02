@@ -1099,9 +1099,8 @@ Rate limit dan batas koneksi Caddy, menjawab D-14, D-40, dan D-52 serta temuan m
 - Ditambah batas `write` 60 detik, yang tidak ada di instruksi: tinjauan menemukan klien yang
   tidak membaca jawaban tanpa badan (403, 429) tidak pernah diputus. Jawaban n8n yang lebih
   lama dari 60 detik ikut terputus; pengirim mengulang dengan `event_id` yang sama.
-- **Belum tertutup** (dikerjakan di B0-3b, D-83): jumlah sambungan serentak per IP tidak dibatasi. Sekitar 7.500 sambungan
-  diam (masing-masing sesudah satu permintaan) dari satu sumber menghabiskan 256 MB, lalu
-  Docker menyalakan Caddy lagi. Banjir dari banyak IP juga tidak dicakup.
+- Jumlah sambungan serentak per IP belum dibatasi di B0-3 (sekitar 7.500 sambungan diam dari
+  satu sumber menghabiskan 256 MB); ditutup B0-3b. Banjir dari banyak IP tidak dicakup.
 
 ### Angka dan pilihan B0-3 yang belum ditetapkan instruksi
 
@@ -1112,3 +1111,29 @@ Rate limit dan batas koneksi Caddy, menjawab D-14, D-40, dan D-52 serta temuan m
 | Batas koneksi | `read_header` 5 detik, `read_body` 10 detik, `idle` 60 detik, memori Caddy 256 MB (usulan instruksi, dipakai apa adanya) |
 | Batas tulis jawaban | `write` 60 detik (tambahan developer, disetujui D-86) |
 | Skrip uji | `send-event.mjs` dan `uji-b0-1.mjs` menunggu sesuai `Retry-After`, paling banyak dua kali ulang; `periksa` menunggu 11 detik lalu mengulang sekali |
+
+## Catatan developer B0-3b
+
+Batas sambungan serentak per IP (D-83). Angka final dicatat sesudah uji di server.
+
+- Tabel nftables sendiri di prerouting, prioritas -150, sama tempatnya dengan blokir fail2ban.
+  Instruksi memberi contoh `DOCKER-USER`; rantai itu milik Docker dan dibuat ulang olehnya,
+  sedangkan tabel sendiri tidak bergantung pada urutan start Docker.
+- Hanya paket pembuka sambungan (`ct state new`) ke alamat server sendiri
+  (`fib daddr type local`, termasuk 127.0.0.1) yang dihitung, jadi sambungan keluar container
+  ke port 443 tidak ikut.
+- Sambungan berlebih dijawab TCP reset, supaya klien langsung tahu dan tidak menunggu.
+- Port 80 dan 443 memakai satu hitungan. IPv6 tidak perlu aturan: kedua port hanya dibuka di
+  IPv4. UDP 443 (HTTP/3) tidak dibuka.
+- Uji developer di server tiruan, 7.500 sambungan TLS dari satu alamat yang masing-masing
+  mengirim satu permintaan lalu diam: 200 diterima dan memori proses Caddy paling tinggi
+  59 MB; tanpa aturan ke-7.500 diterima dan memorinya 364 MB.
+- Tidak tertahan: penyerang yang sengaja merekayasa paketnya supaya sambungannya tidak
+  terhitung. Ini sifat hitungan di pelacak koneksi, juga berlaku untuk `DOCKER-USER`.
+- Uji banjir B0-3 di runbook diturunkan dari 300 menjadi 150 permintaan serentak, supaya tetap
+  menguji batas laju.
+
+| Hal | Nilai |
+| --- | --- |
+| Sambungan serentak per IP | 200 (D-83, angka awal), port 80 dan 443 digabung |
+| Alamat yang dicatat sekaligus | 65.535; bila penuh, alamat baru tidak dibatasi |
