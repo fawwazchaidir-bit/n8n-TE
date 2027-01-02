@@ -8,7 +8,7 @@
 
 **Audit ulang `cd1573b` (2 Jan 2027): layak dijalankan di staging.** 0 Blocker, 0 Mayor, m-1
 selesai. Pemilik memilih D-80 apa adanya. **Uji di staging asli lolos**, lalu PR di-merge atas
-perintah pemilik (`b5de614`). Pemasangan di produksi belum dijalankan saat laporan ini ditulis. Bagian lain menjelaskan hasil audit pertama atas `d38b2d8`.
+perintah pemilik (`b5de614`). Pemasangan di produksi juga lolos. Bagian lain menjelaskan hasil audit pertama atas `d38b2d8`.
 
 ## Fokus audit dari instruksi
 
@@ -127,3 +127,9 @@ Keluarannya ada di
 
 Commit `af0bdbb` sesudahnya hanya mengubah `docs/KEPUTUSAN.md` dan draf privasi, sesuai keputusan
 pemilik. CI 6/6 hijau.
+
+## Bukti produksi, 2 Jan 2027
+
+Dijalankan pemilik pada `b5de614`. Migrasi 0007 jalan di produksi dan semua pemeriksaan lolos di
+kedua instance. 2 dari 17 workflow diimpor. `cek-drift.sh --cetak` menjawab `Tidak ada drift`, dan
+router tetap mati (`{"status":"off"}`, 503).
