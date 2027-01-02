@@ -7,8 +7,8 @@
 ## Kesimpulan
 
 **Audit ulang `cd1573b` (2 Jan 2027): layak dijalankan di staging.** 0 Blocker, 0 Mayor, m-1
-selesai. Pemilik memilih D-80 apa adanya. Merge menunggu bukti dari server staging asli dan
-pencatatan keputusan di bawah. Bagian lain menjelaskan hasil audit pertama atas `d38b2d8`.
+selesai. Pemilik memilih D-80 apa adanya. **Uji di staging asli lolos**, lalu PR di-merge atas
+perintah pemilik (`b5de614`). Pemasangan di produksi belum dijalankan saat laporan ini ditulis. Bagian lain menjelaskan hasil audit pertama atas `d38b2d8`.
 
 ## Fokus audit dari instruksi
 
@@ -116,3 +116,14 @@ pilihan itu:
 - pertanyaan 2: pemberitahuan privasi perlu menyebut apa adanya bahwa catatan galat yang sudah
   disaring masih bisa memuat nama dan disimpan tanpa batas waktu. Draf privasi dan
   `docs/KEPUTUSAN.md` disesuaikan sebelum merge.
+
+## Bukti staging, 2 Jan 2027
+
+Dijalankan pemilik pada `cd1573b`. Semua pemeriksaan lolos dan 2 dari 17 workflow diimpor. Event uji
+berakhir `dead`, 5 percobaan, `dispatched`. Telegram menerima tiga alert `KONSUMEN_TIDAK_JALAN`
+(total 5 kejadian) dan tepat satu `[DEAD]` `KLAIM_BASI`, tanpa nama, email, atau nomor HP.
+Keluarannya ada di
+[komentar PR 24](https://github.com/fawwazchaidir-bit/n8n-TE/pull/24#issuecomment-8297586620).
+
+Commit `af0bdbb` sesudahnya hanya mengubah `docs/KEPUTUSAN.md` dan draf privasi, sesuai keputusan
+pemilik. CI 6/6 hijau.
