@@ -6,8 +6,10 @@
 
 ## Kesimpulan
 
-**Layak dijalankan di staging.** 0 Blocker, 0 Mayor, 1 Minor. Merge menunggu bukti dari server
-staging asli, perbaikan m-1, dan jawaban perencana atas pertanyaan no. 1.
+**Audit ulang `cd1573b` (2 Jan 2027): kodenya lolos.** 0 Blocker, 0 Mayor, m-1 selesai. Langkah
+staging menunggu satu keputusan pemilik: cara membersihkan pesan galat lama (D-80), karena
+pilihannya mengubah migrasi 0007. Rincian di "Audit ulang" di akhir laporan. Bagian lain
+menjelaskan hasil audit pertama atas `d38b2d8`.
 
 ## Fokus audit dari instruksi
 
@@ -78,3 +80,31 @@ Usul: setelah 90 hari, isi `error` di semua baris diganti satu kalimat tetap, mi
 `[pesan dihapus setelah 90 hari]`. Baris, workflow, konsumen, `event_id`, jumlah percobaan, dan
 waktunya tetap ada, dan kode galat yang pernah dikirim sebagai alert tetap ada di `alert_log`.
 Baris yang sudah berisi kalimat itu tidak diubah lagi.
+
+## Audit ulang `cd1573b`
+
+CI 6/6 hijau, 145 tes node lolos, gitleaks bersih. Migrasi dijalankan dua kali di Postgres 16,
+lalu kedua berkas uji database lulus. Server tiruan penuh tidak dipasang ulang, karena yang berubah
+hanya satu baris daftar kode dan fungsi retensi.
+
+| Hal | Hasil |
+| --- | --- |
+| m-1 | **Selesai.** Kode `ALERT_GAGAL_KIRIM` ada di node "Susun alert", runbook 05, dan runbook 06 |
+| D-81, D-82 | Tercatat |
+| D-80 seperti tertulis di revisi v1.5 | **Dikerjakan sesuai teks.** 89 hari utuh, 90 hari tersaring, semua status, putaran kedua tidak menulis ulang. Perubahan setelah penyaringan kedua sudah diperbaiki |
+| Pesan 240.000 sampai 300.000 karakter yang sengaja dibuat sulit | Empat pesan selesai dalam 8 ms |
+| Tujuan D-80, yaitu tanpa data pribadi | **Belum tercapai.** `Peserta Budi Contoh tidak ditemukan` (nama fiktif) tetap utuh setelah 90 hari. Developer menyatakan hal yang sama di PR dan runbook 05 |
+
+### Pendapat atas tiga pertanyaan baru developer
+
+Usul auditor tetap: setelah 90 hari, `error` diganti kalimat tetap `[pesan dihapus setelah 90 hari]`.
+Ketiga pertanyaan selesai sekaligus:
+
+1. **Tambahan pada penyaring:** tidak diperlukan. `bentuk_galat` bisa kembali seperti sebelum B0-2,
+   sesuai D-82, dan hanya dipakai mengelompokkan galat.
+2. **Bentuk tersaring bukan data anonim:** tidak ada lagi sisa pesan yang disimpan.
+3. **Galat berulang pada baris lama menulis pesan utuh lagi:** tidak terjadi. Dalam uji, galat yang
+   sama membuat baris baru dengan umur baru, karena baris lama tidak cocok lagi.
+
+Bila pemilik memilih D-80 apa adanya, `cd1573b` boleh langsung ke staging. Syaratnya, pemberitahuan
+privasi menyebut bahwa pesan galat yang mungkin memuat nama disimpan tanpa batas waktu.
