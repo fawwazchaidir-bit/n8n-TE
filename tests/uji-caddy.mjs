@@ -179,22 +179,22 @@ try {
   // Zona staging dipakai lebih dulu: yang ditolak aturan lain pun ikut dihitung.
   await uji('badan 262145 byte ditolak 413 dan tetap memakan jatah', async () => {
     assert.equal((await minta(STAGING, WEBHOOK, { badan: 'a'.repeat(262145) })).status, 413);
-    semua(await banyak(19, STAGING, WEBHOOK), 200);
+    semua(await banyak(9, STAGING, WEBHOOK), 200);
     assert.equal((await minta(STAGING, WEBHOOK)).status, 429);
   });
 
-  await uji('batas laju berdiri sendiri per instance: prod masih 20 penuh', async () => {
-    semua(await banyak(20, PROD, WEBHOOK), 200);
+  await uji('batas laju berdiri sendiri per instance: prod masih 10 penuh', async () => {
+    semua(await banyak(10, PROD, WEBHOOK), 200);
   });
 
   let jedaDetik;
-  await uji('permintaan ke-21 dan seterusnya 429 dengan Retry-After dan header keamanan', async () => {
+  await uji('permintaan ke-11 dan seterusnya 429 dengan Retry-After dan header keamanan', async () => {
     const sebelum = diterima.length;
     const hasil = await banyak(10, PROD, WEBHOOK);
     semua(hasil, 429);
     for (const { header } of hasil) {
       assert.match(header['retry-after'] || '', /^\d+$/);
-      assert.ok(Number(header['retry-after']) >= 1 && Number(header['retry-after']) <= 20);
+      assert.ok(Number(header['retry-after']) >= 1 && Number(header['retry-after']) <= 10);
       assert.equal(header['strict-transport-security'], 'max-age=31536000');
       assert.equal(header['x-content-type-options'], 'nosniff');
       assert.equal(header.server, undefined);
@@ -245,7 +245,7 @@ try {
 
   await uji('header tak selesai diputus (5 detik), badan tak selesai diputus (10 detik), '
     + 'jawaban n8n yang lambat tetap sampai', async () => {
-    await tunggu(21000); // jatah kedua zona penuh kembali
+    await tunggu(11000); // jatah kedua zona penuh kembali
     const [header, badan, lambat] = await Promise.all([
       diamSampaiDiputus(`GET /healthz HTTP/1.1\r\nHost: ${PROD}\r\n`),
       diamSampaiDiputus(`POST ${WEBHOOK} HTTP/1.1\r\nHost: ${PROD}\r\nContent-Length: 1000\r\n\r\nsebagian`),
@@ -279,7 +279,7 @@ try {
     }(JSON.parse(stdout)));
     const batas = (max, detik) => ({ key: '{http.request.remote.host}', max_events: max, window: detik * 1e9 });
     assert.deepEqual(zona, {
-      webhook_prod: batas(20, 20), webhook_staging: batas(20, 20),
+      webhook_prod: batas(10, 10), webhook_staging: batas(10, 10),
       kesehatan_prod: batas(300, 60), kesehatan_staging: batas(300, 60),
     });
   });

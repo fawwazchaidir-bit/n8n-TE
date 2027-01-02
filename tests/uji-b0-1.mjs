@@ -54,7 +54,7 @@ function amplop({ x = '"uji B0-1"', ukuran } = {}) {
   return { id, badan: Buffer.from(teks.replace('"x":""', () => `"x":"${isi}"`)) };
 }
 
-// Lewat alamat publik, pintu masuk membatasi 20 permintaan per 20 detik (B0-3). Jawaban 429
+// Lewat alamat publik, pintu masuk membatasi 10 permintaan per 10 detik (B0-3). Jawaban 429
 // ditunggu selama Retry-After lalu dikirim ulang apa adanya: n8n belum melihat permintaan itu,
 // jadi tanda tangan dan nonce-nya masih berlaku.
 const tunggu = (ms) => new Promise((selesai) => setTimeout(selesai, ms));
@@ -62,7 +62,7 @@ async function ikutiBatas(sekali) {
   for (let percobaan = 1; ; percobaan += 1) {
     const jawaban = await sekali();
     if (jawaban.status !== 429 || percobaan === 3) return jawaban;
-    const detik = Math.min(Number(jawaban.jeda) || 20, 60);
+    const detik = Math.min(Number(jawaban.jeda) || 10, 60);
     console.log(`       (429, menunggu ${detik} detik sesuai Retry-After)`);
     await tunggu(detik * 1000);
   }

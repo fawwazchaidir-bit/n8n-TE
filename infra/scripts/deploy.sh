@@ -633,7 +633,7 @@ caddy_terkunci() {
 caddy_berbatas() {
   local konfig zona batas
   konfig=$(stack edge exec -T caddy wget -qO- http://127.0.0.1:2019/config/ 2>/dev/null) || return 1
-  batas='{"key":"{http.request.remote.host}","max_events":20,"window":20000000000}'
+  batas='{"key":"{http.request.remote.host}","max_events":10,"window":10000000000}'
   for zona in webhook_prod webhook_staging; do
     [[ $konfig == *"\"$zona\":$batas"* ]] || return 1
   done
@@ -642,12 +642,12 @@ caddy_berbatas() {
 }
 
 # Jawaban 429 berarti kena batas laju (B0-3), misalnya periksa dijalankan tepat sesudah skrip
-# uji. Jendelanya 20 detik, jadi tunggu sekali lalu ulangi.
+# uji. Jendelanya 10 detik, jadi tunggu sekali lalu ulangi.
 ulangi_bila_429() {
   local kode
   kode=$("$@")
   if [[ $kode == 429 ]]; then
-    sleep 21
+    sleep 11
     kode=$("$@")
   fi
   printf '%s' "$kode"

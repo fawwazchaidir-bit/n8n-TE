@@ -272,7 +272,7 @@ Yang perlu diketahui:
 
 | Batas di Caddy | Nilai | Yang terjadi bila lewat |
 | --- | --- | --- |
-| `/webhook/*`, per IP dan per instance | 20 permintaan per 20 detik, jendela geser (rata-rata 60 per menit) | 429 dengan `Retry-After` (detik) |
+| `/webhook/*`, per IP dan per instance | 10 permintaan per 10 detik, jendela geser (rata-rata 60 per menit; D-87) | 429 dengan `Retry-After` (detik) |
 | `/healthz` dan `/healthz/readiness`, per IP dan per instance | 300 per menit | 429 dengan `Retry-After` |
 | Jabat tangan TLS belum selesai, lalu header belum selesai | masing-masing 5 detik | Sambungan diputus |
 | Permintaan beserta badannya belum selesai | 10 detik | Dijawab 499, atau sambungan diputus |
@@ -289,7 +289,7 @@ Yang perlu diketahui:
   harus mengulang sesudah `Retry-After` ([kontrak](../KONTRAK-AUTENTIKASI.md)).
 - Permintaan dari server sendiri (`periksa`, uji dari container n8n) tercatat sebagai satu
   alamat, jadi juga berbagi jatah. `periksa`, `send-event.mjs`, dan `uji-b0-1.mjs` menunggu
-  sendiri bila kena 429; `uji-b0-2.mjs` yang kena 429 cukup dijalankan lagi sesudah 20 detik.
+  sendiri bila kena 429; `uji-b0-2.mjs` yang kena 429 cukup dijalankan lagi sesudah 10 detik.
 - 429 tidak dihitung ke blokir fail2ban. Blokirnya tetap hanya untuk 401.
 - Penolakan 429 tercatat di log akses (`"status":429`), bukan di `docker logs`.
 - **Yang belum dibatasi:** jumlah sambungan serentak per IP, dan serangan dari banyak IP
@@ -344,9 +344,13 @@ Kalau `naik edge` berhenti dengan `GAGAL` sebelum Caddy diganti, kembalikan comm
 
 ### Uji banjir di staging
 
-Dua hal berjalan bersamaan: server mengirim event sah tiap 2 detik selama satu menit, dan
-laptop mengirim 1.000 permintaan tidak sah. Klien uji dari
-[runbook 06](06-workflow-staging.md) bagian 5 harus sudah ada. **Di server**, siapkan dulu:
+Dua hal berjalan bersamaan: server mengirim event sah tiap 2 detik, dan laptop mengirim 1.000
+permintaan tidak sah. Server mengirim dua putaran: **10 event pemanasan** (tidak dinilai),
+lalu langsung **30 event yang dinilai**. Banjir dikirim saat event ke-5 putaran kedua muncul.
+Klien uji dari [runbook 06](06-workflow-staging.md) bagian 5 harus sudah ada. Kalau alamat
+laptop masih diblokir dari uji sebelumnya, buka dulu ("Melihat dan membuka blokir" di atas).
+
+**Di server**, siapkan dulu:
 
 ```bash
 cd /opt/n8n-TE
@@ -360,17 +364,24 @@ dc() { sudo docker compose --env-file /opt/n8n-TE/infra/instance/staging.conf -f
 dc exec -T n8n mkdir -p /tmp/tests && tar -C /opt/n8n-TE/tests -cf - fms1.js uji-b0-3.mjs | dc exec -T n8n tar -xf - -C /tmp/tests
 ```
 
-Lalu jalankan pengambil angka memori Caddy di latar belakang, dan pengirim sahnya:
+```bash
+uji() { dc exec -T -e INTEG_KEY_ID="$(dc exec -T postgres psql -U integ_app -d integration -Atc "select key_id from api_clients where source = 'test' and active order by key_id limit 1")" -e INTEG_SECRET_VERSION="$(dc exec -T postgres psql -U integ_app -d integration -Atc "select secret_version from api_clients where source = 'test' and active order by key_id limit 1")" n8n node /tmp/tests/uji-b0-3.mjs https://n8n-staging.trilogikaedutama.id "$1"; }
+```
+
+Lalu jalankan pengambil angka memori Caddy di latar belakang, dan kedua putaran pengirim sah:
 
 ```bash
-sudo -v && (for i in $(seq 1 40); do sudo docker stats --no-stream --format '{{.MemUsage}}  CPU {{.CPUPerc}}' edge-caddy-1; sleep 1; done > /tmp/b03-stats.txt) &
+sudo -v && (for i in $(seq 1 60); do sudo docker stats --no-stream --format '{{.MemUsage}}  CPU {{.CPUPerc}}' edge-caddy-1; sleep 1; done > /tmp/b03-stats.txt) &
 ```
 
 ```bash
-dc exec -T -e INTEG_KEY_ID="$(dc exec -T postgres psql -U integ_app -d integration -Atc "select key_id from api_clients where source = 'test' and active order by key_id limit 1")" -e INTEG_SECRET_VERSION="$(dc exec -T postgres psql -U integ_app -d integration -Atc "select secret_version from api_clients where source = 'test' and active order by key_id limit 1")" n8n node /tmp/tests/uji-b0-3.mjs https://n8n-staging.trilogikaedutama.id
+uji 10; uji 30
 ```
 
-Begitu baris event pertama muncul, **di laptop** (PowerShell) jalankan banjirnya:
+Putaran pertama selesai sesudah sekitar 20 detik. Hasilnya tidak dinilai: event pertama
+sesudah sepi boleh lebih dari 5 detik karena task runner baru bangun. Putaran kedua diawali
+baris yang memuat `| 30 event |`. Begitu baris bernomor `5` di bawahnya muncul, **di laptop**
+(PowerShell) jalankan banjirnya:
 
 ```powershell
 curl.exe --parallel --parallel-max 300 -s --connect-timeout 5 -m 10 -o NUL -w "%{http_code}\n" -X POST -H "Content-Type: application/json" -d "{}" "https://n8n-staging.trilogikaedutama.id/webhook/in/test?n=[1-1000]" | Group-Object -NoElement | Format-Table Count, Name
@@ -378,11 +389,13 @@ curl.exe --parallel --parallel-max 300 -s --connect-timeout 5 -m 10 -o NUL -w "%
 
 Hasil yang benar:
 
-- Di laptop: **401 paling banyak 20**, dan **harus ada 429** (biasanya ratusan). Angka `000`
-  berarti sambungan diputus karena alamat laptop diblokir fail2ban sesudah 20 jawaban 401.
-  Kalau 429 tidak ada atau 401 lebih dari 20, batas laju tidak bekerja: anggap tidak lulus,
-  walau hasil di server lulus.
-- Di server: baris terakhir `HASIL: 30 event sah diterima, semuanya dalam 5 detik`.
+- Di laptop: **401 paling banyak 20**, dan **harus ada 429** (biasanya ratusan). Kalau banjirnya
+  selesai dalam 10 detik, 401 hanya sekitar 10 dan laptop tidak diblokir. Kalau lebih lama,
+  jatah terbuka lagi, dan sesudah 20 jawaban 401 laptop diblokir fail2ban sehingga sisanya
+  `000`. Hitungan 401 fail2ban berlaku 10 menit, jadi uji yang diulang dalam waktu itu bisa
+  diblokir lebih cepat. Kalau 429 tidak ada atau 401 lebih dari 20, batas laju tidak bekerja:
+  anggap tidak lulus, walau hasil di server lulus.
+- Di server: baris terakhir putaran kedua `HASIL: 30 event sah diterima, semuanya dalam 5 detik`.
 
 Bukti tambahan, **di server**:
 
@@ -398,8 +411,8 @@ sudo grep -c '"status":429' /var/log/integrasi/caddy/n8n-staging.log
 sudo docker image inspect localhost/integrasi-caddy:2.11.9-ratelimit0.1.0 --format '{{.Id}}'
 ```
 
-Sesudahnya buka blokir alamat laptop ("Melihat dan membuka blokir" di atas). Alert Telegram
-`[FAIL2BAN]` untuk blokir itu memang muncul.
+Kalau alamat laptop diblokir, buka blokirnya sesudahnya ("Melihat dan membuka blokir" di
+atas). Alert Telegram `[FAIL2BAN]` untuk blokir itu memang muncul.
 
 ### Membatalkan B0-3
 

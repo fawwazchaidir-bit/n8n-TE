@@ -244,7 +244,7 @@ saring status galat.
 | Yang terlihat | Artinya |
 | --- | --- |
 | Sesekali, di node `Webhook` | Pengirim memutus unggahan. Abaikan |
-| Banyak, di node `Webhook` | Ada yang membanjiri dengan unggahan terputus. Lihat log akses Caddy; rate limit baru ada di fase B (D-52) |
+| Banyak, di node `Webhook` | Ada yang membanjiri dengan unggahan terputus. Lihat log akses Caddy. Sejak B0-3, satu IP paling banyak 10 permintaan per 10 detik per instance (D-87); kelebihannya dijawab 429 ([runbook 02](02-deploy-stack.md)) |
 | Di `lib-fms1-verify` atau node database | Pemeriksaan tanda tangan gagal, pengirim sah ikut ditolak 500. Periksa [DB] |
 | Sekali, sesudah impor workflow | `lib-router` sedang diganti saat permintaan datang |
 

@@ -125,7 +125,7 @@ Contoh ada di [`samples/`](../samples/). Semua data contoh fiktif.
 | 404 | Router `source` itu belum dipasang, atau workflownya dimatikan di n8n | Kirim lagi nanti dengan `event_id` yang sama |
 | 503 | Router `source` itu sedang dimatikan lewat `config` | Kirim lagi nanti |
 | 411, 413, 415 | Aturan pintu masuk (lihat di bawah) | Perbaiki cara kirim |
-| 429 dengan header `Retry-After` | Terlalu banyak permintaan dari alamat IP pengirim (lihat di bawah). Badan jawaban kosong | Tunggu sebanyak detik di `Retry-After`, lalu kirim lagi dengan `event_id` yang sama |
+| 429 dengan header `Retry-After` | Terlalu banyak permintaan dari alamat IP pengirim (lihat di bawah). Badan jawaban kosong | Tunggu sebanyak detik di `Retry-After`, lalu kirim lagi event yang sama dengan `event_id` dan `Idempotency-Key` yang sama. Jangan dihitung sebagai percobaan gagal (D-85) |
 | 499, 500, 502, 504, atau putus | Galat di sisi n8n atau jaringan. 499: badan tidak selesai dikirim dalam 10 detik | Kirim lagi nanti dengan `event_id` yang sama |
 
 Semua alasan 401 sengaja dijawab sama. **Anggap terkirim hanya bila jawabannya 202 `accepted`
@@ -144,10 +144,10 @@ jalan, percobaan berikutnya dijawab 200 `duplicate`, dan itu aman.
 ## Aturan pintu masuk (Caddy)
 
 - Hanya HTTP/1.1.
-- **Batas laju** (B0-3): paling banyak 20 permintaan per 20 detik (rata-rata 60 per menit) per
-  alamat IP untuk tiap instance, dihitung bersama untuk semua alamat `/webhook/`. Pengirim di
-  satu alamat IP (misalnya satu shared hosting) berbagi jatah. Pengirim yang punya antrean
-  harus mengirim tidak lebih cepat dari itu dan mematuhi `Retry-After`.
+- **Batas laju** (B0-3, D-87): paling banyak 10 permintaan per 10 detik (rata-rata 60 per
+  menit) per alamat IP untuk tiap instance, dihitung bersama untuk semua alamat `/webhook/`.
+  Pengirim di satu alamat IP (misalnya satu shared hosting) berbagi jatah. Pengirim yang punya
+  antrean mengirim satu per satu (tidak paralel) dan mematuhi `Retry-After`.
 - Header harus selesai dikirim dalam 5 detik dan seluruh permintaan dalam 10 detik.
 - Badan terkompresi ditolak (415).
 - Badan paling besar 262.144 byte (413). **Sebagian klien tidak melihat jawaban 413**:
