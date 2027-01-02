@@ -9,7 +9,7 @@ Fase 0 (keputusan pemilik 26 Des 2026, `docs/KEPUTUSAN.md`).
 
 | Project | Isi | Yang bisa dijangkau dari luar |
 | --- | --- | --- |
-| `edge` | Caddy | Port 80 dan 443: hanya `/webhook/*`, `/healthz`, dan `/healthz/readiness`, sisanya 403 (lihat "Kontrol akses") |
+| `edge` | Caddy (dibangun dari `infra/caddy-build/`) | Port 80 dan 443: hanya `/webhook/*`, `/healthz`, dan `/healthz/readiness`, sisanya 403 (lihat "Kontrol akses") |
 | `prod` | n8n, task runner, Postgres | Tidak ada. Editor di `127.0.0.1:5678` server |
 | `staging` | n8n, task runner, Postgres | Tidak ada. Editor di `127.0.0.1:5679` server |
 
@@ -158,6 +158,7 @@ menampilkan nama, email, atau isi workflow.
 | Header | HSTS, `nosniff`, `X-Frame-Options`, `Referrer-Policy` |
 | Log akses | `/var/log/integrasi/caddy/n8n.log` dan `n8n-staging.log`, JSON, tanpa isi badan dan tanpa header permintaan selain User-Agent |
 | Blokir | fail2ban jail `integrasi-web`: 20 jawaban 401 dalam 10 menit, IP diblokir 1 jam dari port 80 dan 443. SSH tidak ikut |
+| Batas laju dan koneksi | Lihat "Batas laju dan batas koneksi (paket B0-3)" |
 
 ### Menerapkan di server yang sudah jalan
 
@@ -266,6 +267,181 @@ Yang perlu diketahui:
 - Hitungan 401 yang belum mencapai 20 hilang kalau fail2ban di-restart.
 - Jendela 10 menit fail2ban adalah perkiraan dari laju, jadi pengirim yang sedikit di
   bawah 20 per 10 menit masih bisa terblokir.
+
+## Batas laju dan batas koneksi (paket B0-3)
+
+| Batas di Caddy | Nilai | Yang terjadi bila lewat |
+| --- | --- | --- |
+| `/webhook/*`, per IP dan per instance | 10 permintaan per 10 detik, jendela geser (rata-rata 60 per menit; D-87) | 429 dengan `Retry-After` (detik) |
+| `/healthz` dan `/healthz/readiness`, per IP dan per instance | 300 per menit | 429 dengan `Retry-After` |
+| Jabat tangan TLS belum selesai, lalu header belum selesai | masing-masing 5 detik | Sambungan diputus |
+| Permintaan beserta badannya belum selesai | 10 detik | Dijawab 499, atau sambungan diputus |
+| Jawaban belum selesai terkirim (klien tidak membaca, atau n8n terlalu lama) | 60 detik | Sambungan diputus |
+| Sambungan diam | 60 detik | Sambungan ditutup |
+| Memori container Caddy | 256 MB | Caddy dimatikan lalu dijalankan lagi oleh Docker |
+
+Yang perlu diketahui:
+
+- Yang dihitung adalah alamat sambungan TCP. `X-Forwarded-For` kiriman tidak berpengaruh.
+- Semua permintaan yang diteruskan ikut dihitung, termasuk yang kemudian ditolak 401, 413, atau
+  411. Yang ditolak 429 tidak memakan jatah dan tidak pernah sampai ke n8n.
+- Semua pengirim di satu IP berbagi jatah, misalnya aplikasi di satu shared hosting. Pengirim
+  harus mengulang sesudah `Retry-After` ([kontrak](../KONTRAK-AUTENTIKASI.md)).
+- Permintaan dari server sendiri (`periksa`, uji dari container n8n) tercatat sebagai satu
+  alamat, jadi juga berbagi jatah. `periksa`, `send-event.mjs`, dan `uji-b0-1.mjs` menunggu
+  sendiri bila kena 429; `uji-b0-2.mjs` yang kena 429 cukup dijalankan lagi sesudah 10 detik.
+- 429 tidak dihitung ke blokir fail2ban. Blokirnya tetap hanya untuk 401.
+- Penolakan 429 tercatat di log akses (`"status":429`), bukan di `docker logs`.
+- **Yang belum dibatasi:** jumlah sambungan serentak per IP, dan serangan dari banyak IP
+  sekaligus. Dalam uji developer (256 MB, 0,25 CPU), sekitar 7.500 sambungan diam dari satu
+  sumber menghabiskan memori Caddy. Sambungan yang tidak membaca jawaban memakan lebih banyak
+  lagi, tetapi diputus sesudah 60 detik. Kalau itu terjadi, lihat "Kalau bermasalah".
+
+### Memasang di server
+
+Caddy sekarang dibangun di server dari `infra/caddy-build/`: Caddy resmi yang sama ditambah
+modul `github.com/mholt/caddy-ratelimit`. Pembangunan pertama mengunduh modul Go dan
+mengompilasi selama beberapa menit; butuh sekitar 1 GB RAM bebas dan 3 GB disk kosong, serta
+akses ke Docker Hub dan `proxy.golang.org`. Hasilnya diperiksa dengan sha256 yang tercatat di
+`Dockerfile`, jadi biner di server sama persis dengan yang dibangun CI.
+
+**Caddy satu untuk staging dan produksi**, jadi perintah di bawah juga berlaku di produksi,
+dan webhook terputus sebentar. Catat dulu commit yang sedang dipakai:
+
+```bash
+sudo git -C /opt/n8n-TE rev-parse --short HEAD
+```
+
+Bangun image **sebelum** memindahkan checkout. Caddy membaca `Caddyfile` langsung dari
+`/opt/n8n-TE`, dan Caddy lama tidak mengenal `rate_limit`: kalau checkout sudah pindah tetapi
+Caddy belum diganti, restart atau reboot membuat semua webhook mati. `<COMMIT>` adalah commit
+yang diaudit:
+
+```bash
+sudo git -C /opt/n8n-TE fetch origin && sudo git -C /opt/n8n-TE worktree add --detach /root/b03 <COMMIT>
+```
+
+```bash
+sudo docker compose -f /root/b03/infra/docker-compose.edge.yml build caddy
+```
+
+Di akhir keluarannya harus ada `Built`. Kalau gagal, berhenti di sini: belum ada yang
+berubah (kalau `worktree add` menolak karena `/root/b03` sudah ada, jalankan dulu
+`worktree remove` di bawah). Lalu bersihkan folder sementaranya, pindahkan checkout, dan
+pasang (pembangunan dipakai ulang dari cache):
+
+```bash
+sudo git -C /opt/n8n-TE worktree remove --force /root/b03
+```
+
+```bash
+sudo git -C /opt/n8n-TE checkout --detach <COMMIT> && sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik edge
+```
+
+Di akhir harus `HASIL: semua pemeriksaan lolos`, termasuk baris `sha256 biner Caddy: ...`.
+Kalau `naik edge` berhenti dengan `GAGAL` sebelum Caddy diganti, kembalikan commit lama
+("Membatalkan B0-3") sebelum restart atau reboot apa pun.
+
+### Uji banjir di staging
+
+Dua hal berjalan bersamaan: server mengirim event sah tiap 2 detik, dan laptop mengirim 1.000
+permintaan tidak sah. Server mengirim dua putaran: **10 event pemanasan** (tidak dinilai),
+lalu langsung **30 event yang dinilai**. Banjir dikirim saat event ke-5 putaran kedua muncul.
+Klien uji dari [runbook 06](06-workflow-staging.md) bagian 5 harus sudah ada. Kalau alamat
+laptop masih diblokir dari uji sebelumnya, buka dulu ("Melihat dan membuka blokir" di atas).
+
+**Di server**, siapkan dulu:
+
+```bash
+cd /opt/n8n-TE
+```
+
+```bash
+dc() { sudo docker compose --env-file /opt/n8n-TE/infra/instance/staging.conf -f /opt/n8n-TE/infra/docker-compose.yml "$@"; }
+```
+
+```bash
+dc exec -T n8n mkdir -p /tmp/tests && tar -C /opt/n8n-TE/tests -cf - fms1.js uji-b0-3.mjs | dc exec -T n8n tar -xf - -C /tmp/tests
+```
+
+```bash
+uji() { dc exec -T -e INTEG_KEY_ID="$(dc exec -T postgres psql -U integ_app -d integration -Atc "select key_id from api_clients where source = 'test' and active order by key_id limit 1")" -e INTEG_SECRET_VERSION="$(dc exec -T postgres psql -U integ_app -d integration -Atc "select secret_version from api_clients where source = 'test' and active order by key_id limit 1")" n8n node /tmp/tests/uji-b0-3.mjs https://n8n-staging.trilogikaedutama.id "$1"; }
+```
+
+Lalu jalankan pengambil angka memori Caddy di latar belakang, dan kedua putaran pengirim sah:
+
+```bash
+sudo -v && (for i in $(seq 1 60); do sudo docker stats --no-stream --format '{{.MemUsage}}  CPU {{.CPUPerc}}' edge-caddy-1; sleep 1; done > /tmp/b03-stats.txt) &
+```
+
+```bash
+uji 10; uji 30
+```
+
+Putaran pertama selesai sesudah sekitar 20 detik. Hasilnya tidak dinilai: event pertama
+sesudah sepi boleh lebih dari 5 detik karena task runner baru bangun. Putaran kedua diawali
+baris yang memuat `| 30 event |`. Begitu baris bernomor `5` di bawahnya muncul, **di laptop**
+(PowerShell) jalankan banjirnya:
+
+```powershell
+curl.exe --parallel --parallel-max 300 -s --connect-timeout 5 -m 10 -o NUL -w "%{http_code}\n" -X POST -H "Content-Type: application/json" -d "{}" "https://n8n-staging.trilogikaedutama.id/webhook/in/test?n=[1-1000]" | Group-Object -NoElement | Format-Table Count, Name
+```
+
+Hasil yang benar:
+
+- Di laptop: **401 paling banyak 20**, dan **harus ada 429** (biasanya ratusan). Kalau banjirnya
+  selesai dalam 10 detik, 401 hanya sekitar 10 dan laptop tidak diblokir. Kalau lebih lama,
+  jatah terbuka lagi, dan sesudah 20 jawaban 401 laptop diblokir fail2ban sehingga sisanya
+  `000`. Hitungan 401 fail2ban berlaku 10 menit, jadi uji yang diulang dalam waktu itu bisa
+  diblokir lebih cepat. Kalau 429 tidak ada atau 401 lebih dari 20, batas laju tidak bekerja:
+  anggap tidak lulus, walau hasil di server lulus.
+- Di server: baris terakhir putaran kedua `HASIL: 30 event sah diterima, semuanya dalam 5 detik`.
+
+Bukti tambahan, **di server**:
+
+```bash
+sort -hr /tmp/b03-stats.txt | head -n 3
+```
+
+```bash
+sudo grep -c '"status":429' /var/log/integrasi/caddy/n8n-staging.log
+```
+
+```bash
+sudo docker image inspect localhost/integrasi-caddy:2.11.9-ratelimit0.1.0 --format '{{.Id}}'
+```
+
+Kalau alamat laptop diblokir, buka blokirnya sesudahnya ("Melihat dan membuka blokir" di
+atas). Alert Telegram `[FAIL2BAN]` untuk blokir itu memang muncul.
+
+### Membatalkan B0-3
+
+Kembali ke commit sebelumnya, lalu jalankan ulang Caddy. Compose lama memakai image Caddy
+resmi, jadi tidak ada yang perlu dihapus:
+
+```bash
+sudo git -C /opt/n8n-TE checkout --detach <COMMIT-SEBELUMNYA>
+```
+
+```bash
+sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik edge
+```
+
+### Memutakhirkan Caddy (developer)
+
+Versi Caddy, modul, dan image dasar hanya berubah lewat PR:
+
+1. Di `infra/caddy-build/Dockerfile`, ganti tag dan digest kedua baris `FROM` bersamaan.
+2. Di `infra/caddy-build/`, dengan versi Go yang sama dengan image builder:
+   `go get github.com/caddyserver/caddy/v2@vX.Y.Z` lalu `go mod tidy`.
+3. Hitung sha256 biner baru dengan image builder, lalu tulis di `Dockerfile`:
+
+```bash
+docker run --rm -v "$PWD/infra/caddy-build:/src:ro" -w /src -e CGO_ENABLED=0 -e GOOS=linux -e GOARCH=amd64 -e GOTOOLCHAIN=local -e GOFLAGS=-mod=readonly <IMAGE-BUILDER-DENGAN-DIGEST> sh -c "go build -tags=nobadger,nomysql,nopgx -trimpath -buildvcs=false -ldflags='-s -w -buildid=' -o /tmp/caddy . && sha256sum /tmp/caddy"
+```
+
+4. Ganti tag image di `infra/docker-compose.edge.yml` dan komentar di `infra/docker-versi.txt`.
+   CI membangun ulang dan gagal kalau hasilnya berbeda.
 
 ## Integration DB (paket F0-5)
 
@@ -405,6 +581,9 @@ Jangan berhenti lama di antara langkah-langkah itu. `Caddyfile` dan
 `n8n-task-runners.json` dibaca langsung dari repo di server dan dipakai bersama, jadi
 begitu commit baru di-checkout, produksi ikut memakainya pada restart berikutnya. Kalau
 uji di staging gagal, kembalikan commit lama (lihat "Mematikan dan membatalkan").
+
+Kalau commit itu mengubah Caddy, `naik staging` dan `naik prod` berakhir dengan `GAGAL` pada
+pemeriksaan `edge caddy`; pemeriksaan itu baru lolos sesudah `naik edge`.
 
 Kenaikan versi n8n mengubah database dan tidak bisa dikembalikan tanpa backup. Sebelum
 F0-8 selesai, jangan menaikkan versi produksi kecuali untuk perbaikan keamanan yang
@@ -562,6 +741,10 @@ database tidak berubah hanya karena berkasnya diganti.
 | `port is already allocated` atau `address already in use` saat `naik` | Ada program lain di port 80, 443, 5678, atau 5679. Cari dengan `sudo ss -tlnp`, laporkan ke pemilik |
 | `Isi rahasia ... bukan 64 karakter heksa` | Salah tempel saat memulihkan. Ulangi "Memulihkan rahasia" |
 | `Caddyfile tidak sah` | Ada salah ketik di commit itu. Kembali ke commit sebelumnya, laporkan ke developer |
+| `Image Caddy gagal dibangun` | Periksa disk (`df -h /`), lalu akses server ke Docker Hub dan `proxy.golang.org`, dan jalankan lagi. Kalau checkout sudah pindah ke commit baru, kembalikan dulu commit lama sebelum restart atau reboot apa pun |
+| Pembangunan berhenti di `sha256sum ... FAILED` | Biner hasil build berbeda dari yang diaudit. Jangan dipaksa; laporkan ke developer |
+| Pengirim atau pemantau dijawab 429 | Lebih dari jatah per IP (lihat "Batas laju dan batas koneksi"). Pengirim yang benar menunggu sesuai `Retry-After` |
+| Caddy berulang kali mati dan menyala (alert `[CONTAINER]`) | Kemungkinan dibanjiri sambungan. Cari alamatnya: `sudo docker exec edge-caddy-1 netstat -tn 2>/dev/null \| awk '$4 ~ /:443$/ {sub(/^::ffff:/, "", $5); sub(/:[0-9]+$/, "", $5); print $5}' \| sort \| uniq -c \| sort -rn \| head`, lalu blokir: `sudo fail2ban-client set integrasi-web banip <IP>` |
 | `password ... cocok` atau `kunci ... cocok` `GAGAL` | Berkas di server tidak sama dengan data. Ikuti "Memulihkan rahasia" |
 | n8n tidak pernah sehat, log berisi `Mismatching encryption keys` | Berkas `n8n_encryption_key` tidak cocok dengan data. Pulihkan dari password manager |
 | Log berisi `password authentication failed` | Berkas password tidak cocok dengan database. Pulihkan dari password manager |
