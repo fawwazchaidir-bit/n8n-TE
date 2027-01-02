@@ -300,6 +300,13 @@ Disahkan pemilik, 1 Jan 2027. Jawaban audit PR #21 (B0-1) dan PR #22 (B0-6).
 - 26 Des 2026: 2FA akun owner wajib aktif **paling lambat saat UAT Fase 0**. Syarat
   "sebelum kredensial asli pertama dimasukkan ke n8n" di D-32 **tidak berlaku lagi**.
   Bagian lain D-32 tetap: gate Fase 0 mensyaratkan owner ber-2FA.
+- 2 Jan 2027, PR #24 (B0-2): D-80 tetap apa adanya, kode tidak berubah. Jawaban tiga
+  pertanyaan developer sesudah D-80 sampai D-82:
+  1. Tambahan pada `bentuk_galat` di atas penyaring yang disetujui D-82 **diterima** (rinciannya
+     di "Catatan developer B0-2").
+  2. Pemberitahuan privasi menyebut apa adanya: catatan galat yang sudah disaring masih bisa
+     memuat nama dan disimpan tanpa batas waktu.
+  3. Galat berulang pada baris lama boleh utuh sampai putaran 03.00 berikutnya: **diterima**.
 
 ## Keputusan Fase B-0 (D-77 sampai D-79)
 
@@ -1018,6 +1025,7 @@ awal menyebut 0003, nomor yang sudah terpakai).
   disamarkan tetap hanya kutip ganda, dan nama orang serta kutipan pendek tetap terbaca.
 - Akibat sampingnya pada hitungan satu baris: dua galat workflow yang hanya beda sesudah kutip
   yang tidak berpasangan dihitung sebagai satu, dan pesan yang tersimpan adalah yang terbaru.
+- Tambahan dan akibat samping di atas diterima pemilik pada 2 Jan 2027.
 - `dead` di `processed_events` hanya untuk klaim basi yang jatahnya habis atau yang kemudian
   gagal. Pemulihannya `proses_ulang_dead`, hanya untuk `integ_owner`, dengan catatan wajib.
 - Aturan klaim D-12 dipindah dari SQL di node "Klaim" ke fungsi `klaim_event`. Aturannya sama,
