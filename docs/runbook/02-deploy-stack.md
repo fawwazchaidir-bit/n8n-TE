@@ -379,7 +379,7 @@ uji 10; uji 30
 ```
 
 Putaran pertama selesai sesudah sekitar 20 detik. Hasilnya tidak dinilai: event pertama
-sesudah sepi boleh lebih dari 5 detik karena task runner baru bangun. Putaran kedua diawali
+sesudah `naik` atau restart boleh lebih dari 5 detik karena task runner baru bangun. Putaran kedua diawali
 baris yang memuat `| 30 event |`. Begitu baris bernomor `5` di bawahnya muncul, **di laptop**
 (PowerShell) jalankan banjirnya:
 
@@ -442,6 +442,103 @@ docker run --rm -v "$PWD/infra/caddy-build:/src:ro" -w /src -e CGO_ENABLED=0 -e 
 
 4. Ganti tag image di `infra/docker-compose.edge.yml` dan komentar di `infra/docker-versi.txt`.
    CI membangun ulang dan gagal kalau hasilnya berbeda.
+
+## Runner selalu menyala (paket B0-3c)
+
+Dulu proses task runner berhenti sesudah 15 detik menganggur, sehingga event pertama sesudah
+sepi menunggu 6 sampai 6,5 detik. Sekarang `N8N_RUNNERS_AUTO_SHUTDOWN_TIMEOUT=0` di staging
+dan produksi (D-88): runner yang sudah bangun tidak berhenti lagi karena sepi.
+
+Yang perlu diketahui:
+
+- Runner baru bangun saat ada tugas pertama. Sesudah `naik`, sesudah n8n dijalankan ulang, atau
+  sesudah reboot, permintaan pertama masih menunggu runner bangun. Batas tunggu pengirim 15
+  detik ([kontrak](../KONTRAK-AUTENTIKASI.md)) menutupinya.
+- Memori runner kini terpakai terus. Angkanya dicatat untuk tinjauan B0-7. Di uji developer
+  dengan batas staging (0,25 CPU, 256 MB), runner yang menyala memakai sekitar 90 sampai
+  120 MB, dan paling tinggi 145 MB saat 10 event 200 KB diproses serentak.
+- Log `Runner process exited on idle timeout` tetap muncul setiap n8n dijalankan ulang. Itu
+  kalimat launcher untuk runner yang berhenti dengan normal, bukan tanda pengaturan gagal.
+
+### Ukur sebelum memasang
+
+Lakukan **sebelum** memindahkan checkout. Yang diambil: memori runner, dan lama permintaan
+pertama sesudah lebih dari 60 detik sepi. Di server, siapkan `dc` dan `uji` seperti di "Uji
+banjir di staging" di atas, termasuk menyalin skrip ujinya.
+
+Staging (jangan kirim apa pun selama menunggu):
+
+```bash
+sleep 75; sudo docker stats --no-stream --format '{{.Name}}  {{.MemUsage}}' staging-runners-1; uji 1; sudo docker stats --no-stream --format '{{.Name}}  {{.MemUsage}}' staging-runners-1
+```
+
+Angka memori pertama diambil saat runner tidur, yang kedua saat runner bangun. Baris bernomor
+`1` dari `uji` memuat lamanya.
+
+Produksi belum bisa menerima event selama semua router `off`. Yang diukur jawaban 503
+`{"status":"off"}`, yang juga harus dikerjakan runner. Tidak ada data yang tersimpan:
+
+```bash
+sleep 75; sudo docker stats --no-stream --format '{{.Name}}  {{.MemUsage}}' prod-runners-1; curl -sS -w '  %{http_code}  %{time_total} detik\n' -X POST -H 'Content-Type: application/json' -d '{}' https://n8n.trilogikaedutama.id/webhook/in/web; sudo docker stats --no-stream --format '{{.Name}}  {{.MemUsage}}' prod-runners-1
+```
+
+Jawabannya harus 503. Kalau 401, router `web` sedang tidak `off`: jangan diulang (401 dihitung
+ke blokir fail2ban), laporkan ke developer.
+
+### Memasang di server
+
+`<COMMIT>` adalah commit yang diaudit. Caddy tidak berubah, jadi `naik edge` tidak perlu.
+Catat dulu commit yang sedang dipakai (untuk membatalkan):
+
+```bash
+sudo git -C /opt/n8n-TE rev-parse --short HEAD
+```
+
+```bash
+sudo git -C /opt/n8n-TE fetch origin && sudo git -C /opt/n8n-TE checkout --detach <COMMIT>
+```
+
+```bash
+sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik staging
+```
+
+Di akhir harus `HASIL: semua pemeriksaan lolos`, termasuk baris `staging: runner tidak
+berhenti karena sepi (D-88)`. Ukur staging (di bawah). Kalau baik:
+
+```bash
+sudo bash /opt/n8n-TE/infra/scripts/deploy.sh naik prod
+```
+
+### Ukur sesudah memasang
+
+Kiriman pertama hanya membangunkan runner. Yang dinilai kiriman **kedua**, sesudah 75 detik
+sepi: harus dalam **5 detik**.
+
+Staging:
+
+```bash
+uji 1; sleep 75; sudo docker top staging-runners-1 -eo pid,etime,args; uji 1; sudo docker stats --no-stream --format '{{.Name}}  {{.MemUsage}}' staging-runners-1
+```
+
+Produksi:
+
+```bash
+kirim() { curl -sS -w '  %{http_code}  %{time_total} detik\n' -X POST -H 'Content-Type: application/json' -d '{}' https://n8n.trilogikaedutama.id/webhook/in/web; }; kirim; sleep 75; sudo docker top prod-runners-1 -eo pid,etime,args; kirim; sudo docker stats --no-stream --format '{{.Name}}  {{.MemUsage}}' prod-runners-1
+```
+
+Di daftar proses harus ada `n8n task-runner` yang umurnya lebih dari 75 detik. Baris
+`node -e fetch(...)` yang kadang muncul adalah healthcheck container.
+
+Bukti untuk PR: baris `periksa` di atas, lama permintaan sebelum dan sesudah, dan memori
+runner sebelum dan sesudah, untuk staging dan produksi.
+
+### Membatalkan B0-3c
+
+Kembali ke commit sebelumnya, lalu `naik staging` dan `naik prod`:
+
+```bash
+sudo git -C /opt/n8n-TE checkout --detach <COMMIT-SEBELUMNYA>
+```
 
 ## Integration DB (paket F0-5)
 
@@ -743,6 +840,7 @@ database tidak berubah hanya karena berkasnya diganti.
 | `Caddyfile tidak sah` | Ada salah ketik di commit itu. Kembali ke commit sebelumnya, laporkan ke developer |
 | `Image Caddy gagal dibangun` | Periksa disk (`df -h /`), lalu akses server ke Docker Hub dan `proxy.golang.org`, dan jalankan lagi. Kalau checkout sudah pindah ke commit baru, kembalikan dulu commit lama sebelum restart atau reboot apa pun |
 | Pembangunan berhenti di `sha256sum ... FAILED` | Biner hasil build berbeda dari yang diaudit. Jangan dipaksa; laporkan ke developer |
+| `runner tidak berhenti karena sepi` `GAGAL` | Container runners instance itu masih dari commit lama: jalankan `deploy.sh naik staging` atau `naik prod`. Kalau tetap, laporkan ke developer |
 | Pengirim atau pemantau dijawab 429 | Lebih dari jatah per IP (lihat "Batas laju dan batas koneksi"). Pengirim yang benar menunggu sesuai `Retry-After` |
 | Caddy berulang kali mati dan menyala (alert `[CONTAINER]`) | Kemungkinan dibanjiri sambungan. Cari alamatnya: `sudo docker exec edge-caddy-1 netstat -tn 2>/dev/null \| awk '$4 ~ /:443$/ {sub(/^::ffff:/, "", $5); sub(/:[0-9]+$/, "", $5); print $5}' \| sort \| uniq -c \| sort -rn \| head`, lalu blokir: `sudo fail2ban-client set integrasi-web banip <IP>` |
 | `password ... cocok` atau `kunci ... cocok` `GAGAL` | Berkas di server tidak sama dengan data. Ikuti "Memulihkan rahasia" |

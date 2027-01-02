@@ -136,6 +136,9 @@ services:
     environment:
       N8N_RUNNERS_TASK_BROKER_URI: http://n8n:5679
       N8N_RUNNERS_AUTH_TOKEN_FILE: /run/secrets/runners_auth_token
+      # D-88: 0 = proses runner tidak berhenti karena sepi. Kalau baris ini hilang, launcher
+      # memakai 15 detik, dan event pertama sesudah sepi menunggu 6 sampai 6,5 detik lagi.
+      N8N_RUNNERS_AUTO_SHUTDOWN_TIMEOUT: "0"
       GENERIC_TIMEZONE: Asia/Jakarta
       TZ: Asia/Jakarta
     secrets:

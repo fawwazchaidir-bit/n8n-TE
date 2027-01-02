@@ -402,7 +402,7 @@ Disalin dari "Instruksi Developer Fase B-0" revisi v1.5.
 
 Jawaban audit PR #26 (B0-3, commit `33f96cc`) dan hasil uji banjir staging, 2 Jan 2027. Disahkan
 pemilik. Disalin dari "Instruksi Developer Fase B-0" revisi v1.7 dan v1.8. Tag `b0-v1` tidak dibuat
-sebelum B0-3b terpasang di produksi (usul auditor, disahkan pemilik 2 Jan 2027).
+sebelum B0-3b dan B0-3c (D-88) terpasang di produksi (usul auditor, disahkan pemilik 2 Jan 2027).
 
 | Kode | Hal | Keputusan |
 | --- | --- | --- |
@@ -413,7 +413,12 @@ sebelum B0-3b terpasang di produksi (usul auditor, disahkan pemilik 2 Jan 2027).
 | D-87 | Ubah D-85 dari 20 permintaan per 20 detik menjadi 10 per 10 detik per IP | Disetujui. Rata-rata tetap 60 per menit. Kiriman sah lebih dari 10 sekaligus dari satu IP dijawab 429 dan diulang pengirim sesuai D-85. Karena Web utama, LSP, dan LMS berbagi satu IP di shared hosting, worker outbox n8n di setiap aplikasi mengirim berurutan (tidak paralel) dan menghormati `Retry-After`, supaya antrean yang menumpuk setelah gangguan tidak saling berebut jatah. Dikerjakan di PR #26, lalu diaudit dan diuji banjir ulang |
 | D-88 | `N8N_RUNNERS_AUTO_SHUTDOWN_TIMEOUT=0` di staging dan produksi, dan batas tunggu pengirim minimal 15 detik | Disetujui, lewat PR kecil terpisah yang selesai sebelum router pertama dinyalakan dan sebelum tag b0-v1. Pemakaian memori runner yang selalu menyala dicatat di tinjauan B0-7. Batas tunggu minimal 15 detik per permintaan ke router dimasukkan ke aturan pengiriman Blueprint v0.2 |
 
-Uji banjir B0-3 di staging **belum lolos** (commit `33f96cc`, batas 20 per 20 detik): banjir
+Uji banjir B0-3 di staging **lolos** di commit `5d52611` (batas 10 per 10 detik, D-87): 30 dari
+30 event sah diterima dalam 5 detik, terlama **3,89 detik**, dengan 10 × 401 dan 990 × 429.
+Syarat lulusnya sudah tercapai sebelum D-88 dipasang, jadi perubahan ke persentil di bawah tidak
+diperlukan.
+
+Sebelumnya **belum lolos** (commit `33f96cc`, batas 20 per 20 detik): banjir
 1.000 permintaan (20 × 401, 980 × 429), 30 dari 30 event sah diterima, tetapi satu butuh
 **6,28 detik** (uji sebelumnya **5,63 detik**). Kesimpulan auditor: event sah antre di belakang
 20 permintaan yang diloloskan sekaligus. Terpisah dari itu, runner n8n tidur setelah 15 detik

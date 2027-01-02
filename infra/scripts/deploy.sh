@@ -465,6 +465,25 @@ runner_tersambung() {
   return 1
 }
 
+# D-88: runner tidak berhenti karena sepi. Yang menentukan environment container runners:
+# launcher meneruskannya ke proses runner, dan memakai 15 detik kalau kosong. Kalau proses
+# runner (anak launcher) sedang hidup, environment proses itu ikut diperiksa. Proses lain di
+# container, misalnya healthcheck, dilewati.
+runner_tidak_tidur() {
+  local id lingkungan daftar launcher pid induk
+  id=$(id_container "$1" runners)
+  [[ -n $id ]] || return 1
+  lingkungan=$(docker inspect -f '{{json .Config.Env}}' "$id") || return 1
+  [[ $lingkungan == *'"N8N_RUNNERS_AUTO_SHUTDOWN_TIMEOUT=0"'* ]] || return 1
+  daftar=$(docker top "$id" -eo pid,ppid,args) || return 1
+  launcher=$(awk '/task-runner-launcher/ {print $1; exit}' <<<"$daftar")
+  [[ -n $launcher ]] || return 1
+  while read -r pid induk _; do
+    [[ $induk == "$launcher" ]] || continue
+    grep -zqx 'N8N_RUNNERS_AUTO_SHUTDOWN_TIMEOUT=0' "/proc/$pid/environ" || return 1
+  done <<<"$daftar"
+}
+
 # Password dan kunci di bagian ini diambil dari berkas di server (yang akan dipakai pada
 # restart berikutnya) dan dikirim lewat stdin, supaya tidak tampil di daftar proses.
 # Koneksi lewat nama "postgres", bukan 127.0.0.1: di loopback image postgres menerima
@@ -877,6 +896,10 @@ perintah_periksa() {
     port=$(nilai "$instance" EDITOR_PORT)
     cek "$instance: n8n siap di 127.0.0.1:$port" http_harus 200 "http://127.0.0.1:$port/healthz/readiness"
     cek "$instance: runner tersambung ke n8n" runner_tersambung "$instance"
+  done
+  # Hanya instance yang dinilai: sesudah "naik staging", runner produksi masih yang lama.
+  for instance in "${dinilai[@]}"; do
+    cek "$instance: runner tidak berhenti karena sepi (D-88)" runner_tidak_tidur "$instance"
   done
 
   judul "4. Password dan hak database"
