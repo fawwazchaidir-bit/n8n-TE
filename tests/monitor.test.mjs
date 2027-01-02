@@ -44,7 +44,10 @@ case "$1" in
       shift
     done
     cat >"$D/sql-$id-$pengguna"
-    if [[ -e $D/db-gagal-$id ]]; then echo 'psql: error: koneksi ditolak (tiruan)' >&2; exit 2; fi
+    if [[ -e $D/db-gagal-$id ]]; then
+      if [[ -s $D/db-gagal-$id ]]; then cat "$D/db-gagal-$id" >&2; else echo 'psql: error: koneksi ditolak (tiruan)' >&2; fi
+      exit 2
+    fi
     if [[ $pengguna == integ_app ]]; then
       echo '2026-12-26 10:00:00.000000+07'
       if [[ -s $D/gagal-kirim-$id ]]; then cat "$D/gagal-kirim-$id"; else echo 0; echo; fi
@@ -312,8 +315,31 @@ test('Integration DB tidak bisa diperiksa', (t) => {
   u.tulis('db-gagal-staging-postgres');
   const h = u.monitor().semua;
   assert.match(h, /\[STAGING\] ALERT/);
-  assert.match(h, /Integration DB staging tidak bisa diperiksa: psql: error: koneksi ditolak/);
+  // Hanya kode galat: teks psql bisa mengutip isi baris (D-51a).
+  assert.match(h, /Integration DB staging tidak bisa diperiksa: SAMBUNGAN \[DB\]/);
+  assert.doesNotMatch(h, /psql|koneksi ditolak/);
   assert.doesNotMatch(h, /Integration DB prod/);
+});
+
+test('galat database diringkas jadi kode; teksnya tidak pernah dikirim', (t) => {
+  const kasus = {
+    'ERROR:  baris milik "Budi Contoh Fiktif" (orang@contoh.invalid) rusak\n': 'UNKNOWN',
+    'psql: error: FATAL:  password authentication failed for user "Budi Contoh"\n': 'AKSES_DITOLAK',
+    'ERROR:  relation "Budi Contoh" does not exist\n': 'TIDAK_DITEMUKAN',
+    'ERROR:  canceling statement due to statement timeout\n': 'TIMEOUT',
+    'Error response from daemon: container Budi Contoh is not running\n': 'KONTAINER',
+    'server closed the connection unexpectedly\n': 'SAMBUNGAN',
+    'ERROR:  canceling statement due to lock timeout\n': 'TIMEOUT',
+  };
+  for (const [galat, kode] of Object.entries(kasus)) {
+    const u = lingkungan(t);
+    u.tulis('db-gagal-staging-postgres', galat);
+    const h = u.monitor();
+    assert.match(h.semua, new RegExp(`Integration DB staging tidak bisa diperiksa: ${kode} \\[DB\\]`), galat);
+    assert.doesNotMatch(h.semua, /Budi|Fiktif|orang@|psql:|ERROR|FATAL|daemon/, galat);
+    // Baris aslinya masuk journal server.
+    assert.match(h.galat, /monitor: galat database: /, galat);
+  }
 });
 
 test('alert n8n yang gagal terkirim dikirim ulang sebagai teks biasa, sekali', (t) => {

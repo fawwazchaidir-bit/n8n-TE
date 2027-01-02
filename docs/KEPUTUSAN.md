@@ -300,6 +300,13 @@ Disahkan pemilik, 1 Jan 2027. Jawaban audit PR #21 (B0-1) dan PR #22 (B0-6).
 - 26 Des 2026: 2FA akun owner wajib aktif **paling lambat saat UAT Fase 0**. Syarat
   "sebelum kredensial asli pertama dimasukkan ke n8n" di D-32 **tidak berlaku lagi**.
   Bagian lain D-32 tetap: gate Fase 0 mensyaratkan owner ber-2FA.
+- 2 Jan 2027, PR #24 (B0-2): D-80 tetap apa adanya, kode tidak berubah. Jawaban tiga
+  pertanyaan developer sesudah D-80 sampai D-82:
+  1. Tambahan pada `bentuk_galat` di atas penyaring yang disetujui D-82 **diterima** (rinciannya
+     di "Catatan developer B0-2").
+  2. Pemberitahuan privasi menyebut apa adanya: catatan galat yang sudah disaring masih bisa
+     memuat nama dan disimpan tanpa batas waktu.
+  3. Galat berulang pada baris lama boleh utuh sampai putaran 03.00 berikutnya: **diterima**.
 
 ## Keputusan Fase B-0 (D-77 sampai D-79)
 
@@ -379,6 +386,17 @@ angka yang sama di repo LMS lewat paket terpisah.
   boleh ditayangkan di pemberitahuan privasi setelah penghapusannya benar-benar berjalan, baik
   otomatis maupun manual terjadwal dengan petugas dan catatan pelaksanaan. Kategori yang
   penghapusannya belum berjalan ditulis sesuai kenyataan saat itu, bukan angka target.
+
+## Keputusan Fase B-0 revisi v1.5 (D-80 sampai D-82)
+
+Jawaban perencana atas audit PR #24 (B0-2, commit `d38b2d8`), 2 Jan 2027. Disahkan pemilik.
+Disalin dari "Instruksi Developer Fase B-0" revisi v1.5.
+
+| Kode | Hal | Keputusan |
+| --- | --- | --- |
+| D-80 | Umur pesan galat mentah di `failed_events` | Disetujui, diperluas: kolom `error` di semua baris `failed_events`, dengan atau tanpa `event_id` dan apa pun statusnya, diganti dengan bentuk tersaring (`bentuk_galat`) 90 hari setelah dibuat. Kolomnya tidak dikosongkan total, supaya galat lama yang belum selesai tetap bisa didiagnosis tanpa data pribadi. Baris tetap ada. Aturan `payload` D-47 tidak berubah. Alasannya: sejak B0-2 pesan utuh disimpan di tabel ini, dan angka 90 hari sejalan dengan batas log teknis (D-34, D-78) yang akan ditulis di pemberitahuan privasi |
+| D-81 | Batas 4.000 karakter untuk mencocokkan kode galat | Disetujui |
+| D-82 | Angka lain di tabel "Angka dan pilihan B0-2 yang belum ditetapkan instruksi" | Disetujui seperti tertulis: daftar kode di `00-error-handler` dengan arti di runbook 05, redaman `[DEAD]` per `event_id`, redaman `UNKNOWN` per sidik pesan tersaring, dan penyaring `bentuk_galat` yang sama dengan sebelum B0-2 |
 
 ## Gate keluar Fase 0
 
@@ -986,3 +1004,47 @@ Validasi amplop, menegakkan D-57 (batas 256 KB) dan syarat angka di atas 2^53 (D
 Sudah diputuskan: 411 untuk badan chunked (D-71), 413 dari Caddy tidak masuk ringkasan (D-72),
 dan hitungan penolakan tanpa retensi (D-74).
 
+
+## Catatan developer B0-2
+
+Penyaring alert dan status `dead`, menegakkan D-51(a) dan D-51(b). Migrasi 0007 (berkas instruksi
+awal menyebut 0003, nomor yang sudah terpakai).
+
+- Alert memakai daftar izin, bukan penyamaran: hanya kepala pesan, nama workflow, `event_type`,
+  `event_id`, kode galat, dan jumlah kejadian, masing-masing diperiksa bentuknya. Ringkasan
+  harian satu-satunya yang memuat teks, dan isinya angka saja.
+- Karena alert tidak memuat isinya lagi, pesan galat **utuh** sekarang disimpan di
+  `failed_events` (dulu disamarkan sebelum disimpan). Umurnya diatur D-80: `00-housekeeping`
+  menyaringnya 90 hari sesudah baris dibuat (`retention.failed_events_error_days`).
+- `bentuk_galat` **tidak lagi sama persis** dengan penyaring lama yang disetujui D-82. Tanpa
+  tambahan ini uji D-80 gagal (hasil berubah bila disaring lagi, atau email, deretan angka, dan
+  isi kutipan panjang tersisa): saringan diulang sampai hasilnya tetap; email tidak menelan
+  kutip ganda di sekitarnya; `=(` tanpa penutup ikut disamarkan, begitu juga kutipan panjang
+  tanpa penutup bila jumlah kutipnya ganjil atau kutip terakhirnya tampak sebagai pembuka;
+  spasi tak-putus dihitung spasi; kata yang terpotong di batas 4.000 karakter dibuang. Yang
+  disamarkan tetap hanya kutip ganda, dan nama orang serta kutipan pendek tetap terbaca.
+- Akibat sampingnya pada hitungan satu baris: dua galat workflow yang hanya beda sesudah kutip
+  yang tidak berpasangan dihitung sebagai satu, dan pesan yang tersimpan adalah yang terbaru.
+- Tambahan dan akibat samping di atas diterima pemilik pada 2 Jan 2027.
+- `dead` di `processed_events` hanya untuk klaim basi yang jatahnya habis atau yang kemudian
+  gagal. Pemulihannya `proses_ulang_dead`, hanya untuk `integ_owner`, dengan catatan wajib.
+- Aturan klaim D-12 dipindah dari SQL di node "Klaim" ke fungsi `klaim_event`. Aturannya sama,
+  ditambah cabang `dead`.
+- Alert Server (`monitor.sh`) tentang database juga hanya memuat kode; baris aslinya ada di
+  journal server.
+
+### Angka dan pilihan B0-2 yang belum ditetapkan instruksi
+
+Disahkan lewat D-81 dan D-82.
+
+| Hal | Nilai |
+| --- | --- |
+| Daftar kode galat | Di node "Susun alert" `00-error-handler`; arti tiap kode di runbook 05 |
+| Redaman `[DEAD]` | Per `event_id`, jadi tiap event dikabarkan |
+| Redaman `UNKNOWN` | Per pesan tanpa angka, email, dan kutipan, jadi galat tak dikenal yang berbeda dikabarkan sendiri-sendiri. Sidiknya saja yang memuat pesan itu |
+| Galat workflow yang dihitung di satu baris | Penyaring lama (sebelum B0-2) dengan tambahan di atas, di fungsi `bentuk_galat`: email, deretan angka, `=(...)`, kutipan 25 karakter atau lebih (nama tabel atau constraint dikecualikan), 300 karakter pertama |
+| Bagian pesan yang dicocokkan untuk kode galat dan pengelompokan | 4.000 karakter pertama, supaya pesan ratusan KB tidak membekukan task runner. Pesan yang disimpan tetap utuh |
+| Jatah yang dipakai klaim basi | `retry.max_attempts` (5), termasuk percobaan pertama |
+| Proses ulang | Hitungan percobaan tidak direset: satu kegagalan lagi langsung `dead` |
+| Bentuk isi alert | Nama workflow paling panjang 80 karakter, jenis event 100, awalan nama node yang dibuang 100 |
+| Baris galat database di journal | 300 karakter (dulu 150, dan dikirim ke Telegram) |

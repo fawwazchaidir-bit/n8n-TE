@@ -221,5 +221,244 @@ exception when insufficient_privilege then
 end
 $$;
 
+-- B0-2: klaim. Aturan D-12 tetap; klaim basi yang jatahnya habis menjadi dead, sekali.
+do $$
+declare
+  r record;
+  i int;
+  basi constant interval := interval '11 minutes';
+begin
+  insert into event_inbox (event_id, key_id, source, event_type, event_version, occurred_at, payload)
+  values ('UJI-KLAIM', 'intk_ffffffffffffffffffff', 'test', 'test.ping', 1, now(), '{"source":"test","event_type":"test.ping"}');
+  select * into r from klaim_event('staging', 'UJI-KLAIM', 'uji');
+  assert r.hasil = 'diklaim' and r.percobaan = 1, format('klaim pertama: %s', r);
+  assert (select hasil = 'sedang' from klaim_event('staging', 'UJI-KLAIM', 'uji')), 'klaim masih segar';
+  -- Eksekusi mati berulang: tiap klaim basi diambil lagi sampai retry.max_attempts (5).
+  for i in 2..5 loop
+    update processed_events set claimed_at = now() - basi where event_id = 'UJI-KLAIM';
+    select * into r from klaim_event('staging', 'UJI-KLAIM', 'uji');
+    assert r.hasil = 'diklaim' and r.percobaan = i, format('klaim %s: %s', i, r);
+  end loop;
+  assert (select status = 'received' from event_inbox where event_id = 'UJI-KLAIM');
+  update processed_events set claimed_at = now() - basi where event_id = 'UJI-KLAIM';
+  select * into r from klaim_event('staging', 'UJI-KLAIM', 'uji');
+  assert r.hasil = 'mati_baru' and r.percobaan = 5, format('jatah habis: %s', r);
+  assert (select status = 'dead' and processed_at is not null and attempts = 5
+    from processed_events where event_id = 'UJI-KLAIM'), 'processed_events dead';
+  assert (select count(*) = 1 and bool_and(status = 'dead' and attempts = 5 and next_attempt_at is null
+      and payload is not null and error like 'klaim basi sesudah 5 percobaan%')
+    from failed_events where event_id = 'UJI-KLAIM'), 'failed_events dead';
+  assert (select status = 'dispatched' and dispatched_at is not null from event_inbox
+    where event_id = 'UJI-KLAIM'), 'dispatcher tidak mengambil lagi';
+  -- Tidak kembali sendiri: bukan lewat klaim, retry, laporan gagal yang terlambat, atau
+  -- jatah yang dinaikkan.
+  update processed_events set claimed_at = now() - basi where event_id = 'UJI-KLAIM';
+  assert (select hasil = 'mati' from klaim_event('staging', 'UJI-KLAIM', 'uji')), 'klaim kedua';
+  update config set value = '50' where key = 'retry.max_attempts' and env = 'staging';
+  assert (select hasil = 'mati' from klaim_event('staging', 'UJI-KLAIM', 'uji')), 'jatah dinaikkan';
+  assert not exists (select 1 from ambil_ulang('staging') a where a.event_id = 'UJI-KLAIM'), 'retry';
+  assert (select status_akhir = 'dead' from catat_gagal('staging', 'UJI-KLAIM', 'uji', null, 'terlambat'));
+  perform catat_selesai('UJI-KLAIM', 'uji', 'skipped');
+  assert (select status = 'dead' from processed_events where event_id = 'UJI-KLAIM'), 'tetap dead';
+  assert (select bool_and(status = 'dead') from failed_events where event_id = 'UJI-KLAIM');
+  update config set value = '5' where key = 'retry.max_attempts' and env = 'staging';
+  -- Eksekusi lambat yang ternyata selesai menutupnya.
+  perform catat_selesai('UJI-KLAIM', 'uji', 'done');
+  assert (select status = 'done' from processed_events where event_id = 'UJI-KLAIM');
+  assert (select status = 'resolved' from failed_events where event_id = 'UJI-KLAIM');
+  assert (select hasil = 'sudah' from klaim_event('staging', 'UJI-KLAIM', 'uji'));
+end
+$$;
+
+-- B0-2: klaim basi saat retry berjalan menutup baris gagal yang sama, bukan membuat baru.
+do $$
+begin
+  insert into processed_events (event_id, consumer, status, claimed_at, attempts)
+  values ('UJI-RETRY-MATI', 'uji', 'processing', now() - interval '11 minutes', 5);
+  insert into failed_events (event_id, consumer, payload, error, attempts, status, next_attempt_at)
+  values ('UJI-RETRY-MATI', 'uji', '{}', 'galat sebelumnya', 2, 'retrying', now() - interval '1 minute');
+  assert (select hasil = 'mati_baru' from klaim_event('staging', 'UJI-RETRY-MATI', 'uji'));
+  assert (select count(*) = 1 and bool_and(status = 'dead' and attempts = 5
+      and error like E'galat sebelumnya\nklaim basi%')
+    from failed_events where event_id = 'UJI-RETRY-MATI');
+  -- Gagal biasa (bukan klaim basi) masih seperti D-12: diklaim lewat retry.
+  insert into processed_events (event_id, consumer, status, claimed_at, attempts)
+  values ('UJI-BIASA', 'uji', 'failed', now(), 1);
+  assert (select hasil = 'diklaim' and percobaan = 2 from klaim_event('staging', 'UJI-BIASA', 'uji'));
+  update processed_events set status = 'failed' where event_id = 'UJI-BIASA';
+  insert into failed_events (event_id, consumer, payload, status, next_attempt_at)
+  values ('UJI-BIASA', 'uji', '{}', 'pending', now() + interval '1 hour');
+  assert (select hasil = 'sedang' from klaim_event('staging', 'UJI-BIASA', 'uji')), 'menunggu jadwal';
+end
+$$;
+
+-- B0-2: proses ulang hanya untuk pemilik database.
+do $$
+begin
+  perform proses_ulang_dead(1, 'uji');
+  raise exception 'integ_app bisa memproses ulang';
+exception when insufficient_privilege then
+  null;
+end
+$$;
+
+-- B0-2: jumlah kejadian per alert.
+do $$
+declare
+  r record;
+begin
+  select * into r from catat_alert('staging', 'GAGAL', 'uji', 'sidik-hitung', 'pesan');
+  assert r.kirim and r.jumlah = 1, format('pertama: %s', r);
+  select * into r from catat_alert('staging', 'GAGAL', 'uji', 'sidik-hitung', 'pesan');
+  assert not r.kirim and r.jumlah = 2, format('diredam: %s', r);
+  perform catat_alert('staging', 'GAGAL', 'uji', 'sidik-hitung', 'pesan');
+  update alert_log set sent_at = now() - interval '16 minutes' where fingerprint = 'sidik-hitung';
+  select * into r from catat_alert('staging', 'GAGAL', 'uji', 'sidik-hitung', 'pesan');
+  assert r.kirim and r.jumlah = 3, format('sesudah jendela: 2 diredam + ini: %s', r);
+end
+$$;
+
+-- B0-2: pesan galat workflow disimpan utuh; yang hanya beda di bagian yang dulu disamarkan
+-- tetap satu baris, sedangkan kode status yang berbeda menjadi baris terpisah.
+do $$
+declare
+  pertama bigint;
+begin
+  pertama := catat_galat_workflow('00-uji2', 'tanggal 2027-01-01 untuk a@contoh.invalid, HP 0800-0000-0000, "nilai yang cukup panjang sekali"');
+  assert catat_galat_workflow('00-uji2', 'tanggal 2027-02-03 untuk b@contoh.invalid, HP 0800-1111-1111, "isi lain yang juga panjang sekali"') = pertama;
+  assert (select attempts = 2 and error like '%b@contoh.invalid, HP 0800-1111-1111%' from failed_events where id = pertama);
+  assert catat_galat_workflow('00-uji2', 'Request failed with status code 401')
+    <> catat_galat_workflow('00-uji2', 'Request failed with status code 503'), '401 dan 503 dipisah';
+  assert catat_galat_workflow('00-uji2', 'Key (id)=(5) sudah ada') = catat_galat_workflow('00-uji2', 'Key (id)=(977) sudah ada');
+  -- Nama tabel atau constraint berkutip membedakan, sepanjang apa pun namanya.
+  assert catat_galat_workflow('00-uji2', 'violates unique constraint "contact_links_global_contact_id_fkey"')
+    <> catat_galat_workflow('00-uji2', 'violates unique constraint "processed_events_event_id_consumer_pkey"');
+  assert catat_galat_workflow('00-uji2', 'column "id" is of type integer but expression is of type "text"')
+    <> catat_galat_workflow('00-uji2', 'column "id" cannot be cast automatically to the target type "text"');
+  -- Yang beda sesudah 300 karakter pertama tetap satu baris, seperti dulu.
+  assert catat_galat_workflow('00-uji2', repeat('a ', 200) || 'satu') = catat_galat_workflow('00-uji2', repeat('a ', 200) || 'dua');
+  -- Baris yang sudah ditandai selesai tidak dihitung lagi.
+  pertama := catat_galat_workflow('00-uji2', 'selesai lalu muncul lagi');
+  update failed_events set status = 'resolved', resolved_at = now() where id = pertama;
+  assert catat_galat_workflow('00-uji2', 'selesai lalu muncul lagi') <> pertama;
+end
+$$;
+
+-- D-80: pesan galat semua baris failed_events disaring 90 hari sesudah dibuat. Barisnya tetap
+-- ada, dan aturan payload D-47 tidak berubah.
+do $$
+declare
+  mentah constant text := 'gagal untuk a@b@contoh.invalid, HP 0800-0000-0000, "nilai fiktif yang cukup panjang sekali"';
+  letak tid[];
+begin
+  insert into failed_events (event_id, consumer, payload, error, status, created_at) values
+    ('UJI-D80-89', 'uji-d80', '{}', mentah, 'dead', now() - interval '89 days'),
+    ('UJI-D80-90', 'uji-d80', '{}', mentah, 'dead', now() - interval '90 days'),
+    ('UJI-D80-TUNGGU', 'uji-d80', '{}', mentah, 'pending', now() - interval '91 days'),
+    ('UJI-D80-JALAN', 'uji-d80', '{}', mentah, 'retrying', now() - interval '91 days'),
+    ('UJI-D80-SELESAI', 'uji-d80', '{}', mentah, 'resolved', now() - interval '91 days'),
+    (null, 'uji-d80', null, mentah, 'dead', now() - interval '91 days'),
+    ('UJI-D80-KOSONG', 'uji-d80', '{}', null, 'dead', now() - interval '91 days');
+  perform bersihkan_data('staging');
+  assert (select error = mentah from failed_events where event_id = 'UJI-D80-89'), 'D-80: 89 hari tetap utuh';
+  assert (select count(*) = 5 from failed_events
+    where consumer = 'uji-d80' and error = 'gagal untuk [email] HP [angka], "..."'), 'D-80: 90 hari ke atas tersaring';
+  assert (select error is null from failed_events where event_id = 'UJI-D80-KOSONG'), 'D-80: kosong tetap kosong';
+  assert (select count(*) = 7 from failed_events where consumer = 'uji-d80'), 'D-80: baris tetap ada';
+  -- D-47: hanya payload baris resolved yang dikosongkan.
+  assert (select array_agg(event_id order by event_id) = array['UJI-D80-SELESAI'] from failed_events
+    where consumer = 'uji-d80' and event_id is not null and payload is null), 'D-80: payload D-47';
+
+  -- Penyaringan kedua tidak menulis ulang apa pun (ctid berubah kalau barisnya di-update).
+  select array_agg(ctid order by id) into letak from failed_events where consumer = 'uji-d80';
+  perform bersihkan_data('staging');
+  assert (select array_agg(ctid order by id) from failed_events where consumer = 'uji-d80') = letak,
+    'D-80: penyaringan kedua';
+end
+$$;
+
+-- D-80: kasus yang pernah meloloskan data. Kutip penutup hilang karena menempel di email atau
+-- terpotong di karakter ke-4.000, dan nomor berpemisah spasi tak-putus.
+do $$
+declare
+  nama constant text := 'Budi Contoh Fiktif, Jalan Mawar Fiktif';
+  kasus text[];
+begin
+  foreach kasus slice 1 in array array[
+    array['nilai: "' || nama || ', budi@contoh.invalid"', 'nilai: "..."'],
+    array['nilai: "budi@contoh.invalid, ' || nama || '"', 'nilai: "..."'],
+    array['nilai: "' || nama, 'nilai: "...'],
+    -- Kutip liar di depan membuat jumlah kutipnya genap.
+    array['ukuran 5" ditolak, penerima "' || nama, 'ukuran 5" ditolak, penerima "...'],
+    -- Kutip menempel di huruf, dikenali lewat jumlahnya yang ganjil.
+    array['penerima-"' || nama, 'penerima-"...'],
+    -- Pesan sangat panjang tanpa pemisah tidak menjadi kosong.
+    array[repeat('x', 5000), '[pesan tidak bisa disaring]'],
+    array['nilai: "' || repeat(nama || '; ', 300) || '" ditolak', 'nilai: "...'],
+    array['Key (nama)=(' || repeat(nama || '; ', 300) || ') ditolak', 'Key (nama)=(...)'],
+    array['hubungi 0800' || chr(160) || '0000' || chr(8239) || '0000', 'hubungi [angka]'],
+    array['"budi contoh"@contoh.invalid ditolak', '[email] ditolak'],
+    array[repeat('1', 3981) || ' budi.contoh.fiktif@contoh.invalid', '[angka] '],
+    -- Yang di luar kutip tetap terbaca, begitu juga nama constraint.
+    array['Cannot "POST" to url: the server returned an error page', 'Cannot "POST" to url: the server returned an error page'],
+    array['violates unique constraint "processed_events_pkey"', 'violates unique constraint “processed_events_pkey”'],
+    array['Node "AI Agent" uses "@n8n/agent" lalu gagal', 'Node "AI Agent" uses "@n8n/agent" lalu gagal']
+  ] loop
+    assert bentuk_galat(kasus[1]) = kasus[2],
+      format('D-80: %L menjadi %L', left(kasus[1], 120), bentuk_galat(kasus[1]));
+    assert bentuk_galat(kasus[2]) = kasus[2], format('D-80: hasil tidak tetap: %L', kasus[2]);
+  end loop;
+
+  -- Email di JSON rapat tepat di batas potong tidak menyisakan bagian lokalnya.
+  for geser in 0..600 loop
+    assert bentuk_galat('{"catatan":"' || repeat('isi panjang ', 300) || repeat('x', geser)
+        || '","email":"budi.contoh@contoh.invalid","sisa":"' || repeat('z', 600) || '"}') !~ 'budi',
+      format('D-80: potongan email di batas, geser %s', geser);
+  end loop;
+  -- Pesan sangat panjang berkutip berpasangan tetap menyimpan diagnosisnya.
+  assert bentuk_galat('node "HTTP Request" failed: kuota habis' || repeat(' isi', 1100))
+    like 'node "HTTP Request" failed: kuota habis isi%', 'D-80: diagnosis pesan panjang';
+end
+$$;
+
+-- D-80: masukan acak dengan benih tetap. Hasilnya tetap bila disaring lagi, tanpa email atau
+-- deretan angka, dan isi kutipan panjang tidak pernah tersisa, berpenutup maupun tidak.
+do $$
+declare
+  potongan constant text[] := array['a', 'nama', 'x', ' ', ' ', '"', '"', '@', '@', '0812', '345', '7', '.', '-',
+    '(', ')', '=', '+', '_', E'\n', '“', '”', ':', repeat('k', 26), chr(160), chr(8239), '=(', E'\t'];
+  -- Potongan dengan kutip berpasangan, dipakai di depan isi rahasia.
+  depan constant text[] := array['x ', ' ', 'a@b.invalid ', '"id" ', '"AB" ', '"a@b" ', '0812 ', '=(v) ', '@', ': ', '5" '];
+  sisip constant text[] := array['', '@u, ', 'a@b.invalid ', ' x@y', ', 0812-3456-7890', '=(v) ', chr(10)];
+  rahasia constant text := 'Rahasiafiktif Contoh Jalan Mawar';
+  masuk text;
+  sekali text;
+begin
+  perform setseed(0.5);
+  for i in 1..5000 loop
+    masuk := '';
+    for j in 1..(1 + floor(random() * 40))::int loop
+      masuk := masuk || potongan[1 + floor(random() * array_length(potongan, 1))::int];
+    end loop;
+    sekali := bentuk_galat(masuk);
+    assert bentuk_galat(sekali) = sekali, format('D-80: tidak tetap: %L', masuk);
+    assert sekali !~ '[^[:space:]@"]+@[^[:space:]@"]+', format('D-80: email: %L', masuk);
+    assert sekali !~ '[0-9][0-9[:space:]\u00a0\u2007\u202f().-]{7,}[0-9]', format('D-80: angka: %L', masuk);
+    assert sekali !~ '"[^"]{25,}"', format('D-80: kutipan: %L', masuk);
+
+    masuk := '';
+    for j in 1..floor(random() * 8)::int loop
+      masuk := masuk || depan[1 + floor(random() * array_length(depan, 1))::int];
+    end loop;
+    masuk := masuk || '"' || sisip[1 + floor(random() * array_length(sisip, 1))::int] || rahasia
+      || sisip[1 + floor(random() * array_length(sisip, 1))::int];
+    masuk := masuk || (array['"', '" ditolak', '', repeat(' isi', 1100) || '"'])[1 + floor(random() * 4)::int];
+    sekali := bentuk_galat(masuk);
+    assert sekali !~ 'Rahasiafiktif', format('D-80: isi kutipan tersisa: %L', left(masuk, 300));
+    assert bentuk_galat(sekali) = sekali, format('D-80: tidak tetap: %L', left(masuk, 300));
+  end loop;
+end
+$$;
+
 rollback;
 \echo uji fungsi F0-6 lulus

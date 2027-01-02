@@ -320,7 +320,22 @@ psql_di() {
     -U "$pengguna" -d "$database" "$@"
 }
 
-baris_galat() { head -n 1 "$1" 2>/dev/null | cut -c 1-150; }
+# Alert hanya memuat kode galat (D-51a): teks psql bisa mengutip isi baris. Baris aslinya
+# ditulis ke journal server (journalctl -t integrasi-monitor).
+kode_galat_db() {
+  local teks
+  teks=$(cat "$1" 2>/dev/null)
+  catat "galat database: $(head -n 1 <<<"$teks" | cut -c 1-300)"
+  case $teks in
+    *"password authentication failed"* | *"permission denied"*) echo AKSES_DITOLAK ;;
+    *"does not exist"*) echo TIDAK_DITEMUKAN ;;
+    *"statement timeout"* | *"lock timeout"*) echo TIMEOUT ;;
+    *"No such container"* | *"is not running"* | *"Error response from daemon"*) echo KONTAINER ;;
+    *"connection to server"* | *"could not connect"* | *"closed the connection"* | *"koneksi ditolak"*) echo SAMBUNGAN ;;
+    "") echo TIMEOUT ;;
+    *) echo UNKNOWN ;;
+  esac
+}
 
 baca_batas() {
   local nilai=""
@@ -352,7 +367,7 @@ select coalesce(string_agg(left(message, 500), E'\n\n' order by delivery_failed_
 SQL
   ); then
     kondisi "$label" "db.$instance" 1 \
-      "Integration DB $instance tidak bisa diperiksa: $(baris_galat "$galat") [DB]" ""
+      "Integration DB $instance tidak bisa diperiksa: $(kode_galat_db "$galat") [DB]" ""
     return
   fi
   kondisi "$label" "db.$instance" 0 "" "Integration DB $instance bisa diperiksa lagi"
@@ -438,7 +453,7 @@ periksa_router() {
       psql_di "$id" n8n n8n -F ' ' 2>"$galat"
   ); then
     kondisi "$label" "dbn8n.$instance" 1 \
-      "Database n8n $instance tidak bisa diperiksa: $(baris_galat "$galat") [DB]" ""
+      "Database n8n $instance tidak bisa diperiksa: $(kode_galat_db "$galat") [DB]" ""
     return
   fi
   kondisi "$label" "dbn8n.$instance" 0 "" "Database n8n $instance bisa diperiksa lagi"
