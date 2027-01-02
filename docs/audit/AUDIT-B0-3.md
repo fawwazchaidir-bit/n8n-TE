@@ -7,12 +7,11 @@
 
 ## Kesimpulan
 
-**`5d52611` layak dipasang dan diuji ulang di server. Belum layak di-merge.** Perbaikan M-1 (D-87)
-benar di kode dan tidak ada temuan baru, tetapi M-1 baru ditutup bila uji banjir di staging lolos.
-Server tiruan auditor tidak membatasi CPU, jadi hasilnya tidak bisa menutup M-1.
+**`5d52611` layak di-merge.** 0 Blocker, 0 Mayor, 0 Minor terbuka. M-1 ditutup: dengan batas D-87,
+uji banjir di staging lolos di server asli (30 dari 30 event sah dalam 5 detik, paling lama 3,89 detik).
 
-Commit sebelumnya, `33f96cc`, belum lolos uji banjir di staging (M-1). T-1 (D-88) dan risiko banjir
-sambungan (D-83) sudah ada sebelum PR ini. Keduanya perlu ditutup sebelum router pertama dinyalakan.
+T-1 (D-88) dan risiko banjir sambungan (D-83) sudah ada sebelum PR ini. Keduanya tetap terbuka dan
+perlu ditutup sebelum router pertama dinyalakan.
 
 Caddy dipakai bersama. Memasang B0-3 untuk uji staging berarti juga memasangnya di produksi. Ini
 dapat diterima selama semua router masih `off`.
@@ -42,7 +41,7 @@ tidak bisa ditegakkan di sana, jadi angkanya bukan perkiraan untuk server asli.
 | Jalur sesudah merge, `naik` untuk semua | Semua pemeriksaan lolos, tanpa drift, router tetap 503 |
 | CI, gitleaks | 6/6 hijau, bersih |
 
-## Uji di server asli (2 Jan 2027, staging, jam UTC)
+## Uji `33f96cc` di server asli (2 Jan 2027, staging, jam UTC)
 
 Pemasangan `33f96cc`: semua pemeriksaan lolos, sha256 biner sama dengan yang diaudit.
 
@@ -55,7 +54,7 @@ Pemasangan `33f96cc`: semua pemeriksaan lolos, sha256 biner sama dengan yang dia
 Memori Caddy tertinggi yang tercatat 35 dari 256 MB. Satu percobaan di antaranya tidak dihitung
 karena tidak ada permintaan penyerang yang dijawab.
 
-### M-1 (Mayor). Event sah masih bisa lewat 5 detik saat banjir
+### M-1 (Mayor, ditutup di `5d52611`). Event sah masih bisa lewat 5 detik saat banjir
 
 Terjadi di kedua banjir, termasuk saat runner sudah menyala. Pembatas meloloskan 20 permintaan
 sekaligus, dan di banjir 1 jawaban 401 terlama 5,46 detik. Kesimpulan auditor: event sah antre di
@@ -83,6 +82,16 @@ runner diukur sebelum dan sesudahnya, serta batas tunggu pengirim paling sedikit
 | `periksa` dua kali berturut-turut sesudahnya | Keduanya lolos, 19 dan 18 detik |
 | Banjir 1.000 permintaan, 300 serentak, sesudah 10 event pemanasan | 10 × 401, 990 × 429. 30 dari 30 event sah diterima, paling lama 0,36 detik |
 | Regresi `uji-b0-1.mjs` dan `send-event.mjs` | Semua sesuai. Yang kena 429 menunggu sesuai `Retry-After` lalu berhasil |
+
+### Uji ulang di server asli (2 Jan 2027, 15.20 UTC)
+
+`naik edge` ke `5d52611`: semua pemeriksaan lolos, sha256 biner sama.
+
+| Uji | Hasil |
+| --- | --- |
+| Jawaban ke penyerang | 10 × 401, 990 × 429 |
+| Putaran yang dinilai (30 event, banjir di tengahnya) | 30 dari 30 diterima dalam 5 detik. Saat banjir: 3,89 / 2,32 / 0,57 detik |
+| Pemanasan (10 event, tidak dinilai) | 10 dari 10 diterima, dua lewat 5 detik (8,01 dan 5,89 detik) karena runner tidur (T-1) |
 
 ## Pendapat atas pertanyaan developer
 
